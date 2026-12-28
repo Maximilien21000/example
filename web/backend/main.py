@@ -30,8 +30,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Session unique (jeu solo)
+# Session unique (jeu solo) — recharge la sauvegarde si elle existe
 session = SessionJeu()
+session.charger()
 
 
 # ----------------------------------------------------------------------

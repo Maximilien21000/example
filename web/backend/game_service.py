@@ -8,6 +8,8 @@ sérialisable pour le frontend React.
 
 from __future__ import annotations
 
+import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -63,6 +65,9 @@ def eq_dict(eq: rpg.Equipement) -> dict:
 class SessionJeu:
     """Une session de jeu : état complet sérialisable pour le frontend."""
 
+    SAUVEGARDE_WEB = os.path.join(
+        os.path.expanduser("~"), ".rpg_runequest_web_session.json")
+
     def __init__(self):
         self.equipe = rpg.Equipe()
         self.combat: Optional[rpg.Combat] = None
@@ -71,6 +76,42 @@ class SessionJeu:
         self.contexte = "accueil"  # accueil | fiche | combat | donjon
         self.heros_a_jouer: list[rpg.Personnage] = []
         self.messages: list[str] = []
+
+    # ------------------------------------------------------------------
+    # Persistance
+    # ------------------------------------------------------------------
+    def sauvegarder(self):
+        """Sauvegarde l'équipe et le contexte dans un fichier JSON."""
+        try:
+            data = {
+                "equipe": self.equipe.to_dict() if self.equipe.membres else None,
+                "contexte": self.contexte if self.equipe.membres else "accueil",
+            }
+            with open(self.SAUVEGARDE_WEB, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+        except OSError:
+            pass
+
+    def charger(self) -> bool:
+        """Charge la session sauvegardée. Retourne True si une sauvegarde existait."""
+        if not os.path.exists(self.SAUVEGARDE_WEB):
+            return False
+        try:
+            with open(self.SAUVEGARDE_WEB, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if data and data.get("equipe"):
+                self.equipe = rpg.Equipe.from_dict(data["equipe"])
+                # On repart sur la fiche d'équipe (pas de combat/donjon en cours)
+                self.contexte = "fiche"
+                self.combat = None
+                self.donjon = None
+                self.donjon_combat = False
+                self.heros_a_jouer = []
+                self._msg("Session rechargée depuis la sauvegarde.")
+                return True
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return False
 
     # ------------------------------------------------------------------
     def _msg(self, texte: str):
@@ -95,7 +136,7 @@ class SessionJeu:
         self.donjon_combat = False
         self.contexte = "fiche"
         self._msg("Votre équipe est formée !")
-        rpg.sauvegarde_auto(self.equipe)
+        self.sauvegarder()
 
     # ------------------------------------------------------------------
     def combat_rapide(self):
@@ -116,6 +157,7 @@ class SessionJeu:
         self.heros_a_jouer = self.combat.heroes_vivants()
         self.contexte = "combat"
         self._msg(f"Des monstres surgissent dans la {env}!")
+        self.sauvegarder()
 
     # ------------------------------------------------------------------
     def lancer_donjon(self):
@@ -127,6 +169,7 @@ class SessionJeu:
         self.donjon_combat = False
         self.contexte = "donjon"
         self._msg(f"Vous entrez dans un donjon de {len(self.donjon.salles)} salles!")
+        self.sauvegarder()
 
     # ------------------------------------------------------------------
     def _salle_courante(self) -> Optional[rpg.Salle]:
@@ -151,6 +194,7 @@ class SessionJeu:
         self.heros_a_jouer = self.combat.heroes_vivants()
         self.contexte = "combat"
         self._msg(f"Combat dans la salle {self.donjon.index + 1} ({salle.environnement})!")
+        self.sauvegarder()
 
     def donjon_salle_simple(self):
         """Résout une salle trésor ou piège."""
@@ -181,7 +225,7 @@ class SessionJeu:
             self._msg("🎉 DONJON TERMINÉ!")
             self.contexte = "fiche"
             self.donjon = None
-        rpg.sauvegarde_auto(self.equipe)
+        self.sauvegarder()
 
     # ------------------------------------------------------------------
     def jouer_action(self, action_index: int, cible_index: Optional[int] = None):
@@ -246,7 +290,7 @@ class SessionJeu:
             else:
                 self.contexte = "fiche"
                 self.combat = None
-        rpg.sauvegarde_auto(self.equipe)
+        self.sauvegarder()
 
     # ------------------------------------------------------------------
     def equiper(self, membre_index: int, objet_nom: str):
@@ -256,7 +300,7 @@ class SessionJeu:
             return
         membre = self.equipe.membres[membre_index]
         self._msg(self.equipe.equiper(membre, objet_nom))
-        rpg.sauvegarde_auto(self.equipe)
+        self.sauvegarder()
 
     def utiliser(self, membre_index: int, objet_nom: str):
         self._nets_messages()
@@ -265,7 +309,7 @@ class SessionJeu:
             return
         membre = self.equipe.membres[membre_index]
         self._msg(self.equipe.utiliser_conso(membre, objet_nom))
-        rpg.sauvegarde_auto(self.equipe)
+        self.sauvegarder()
 
     def rejouer(self):
         self._nets_messages()
@@ -275,6 +319,7 @@ class SessionJeu:
         self.donjon_combat = False
         self.heros_a_jouer = []
         self.contexte = "accueil"
+        self.sauvegarder()
 
     # ------------------------------------------------------------------
     def fuir(self):
@@ -313,7 +358,7 @@ class SessionJeu:
                     self.contexte = "fiche"
                     self.combat = None
                     self.donjon = None
-        rpg.sauvegarde_auto(self.equipe)
+        self.sauvegarder()
 
     # ------------------------------------------------------------------
     def etat(self) -> dict:
