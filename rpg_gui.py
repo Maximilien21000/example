@@ -275,11 +275,7 @@ class RPGApp(tk.Tk):
 
         if self.hero.niveau > niveaux_avant:
             self._log(f"★ {self.hero.nom} PASSE AU NIVEAU {self.hero.niveau}! ★")
-            messagebox.showinfo(
-                "Niveau supérieur !",
-                f"{self.hero.nom} passe au niveau {self.hero.niveau}!\n\n"
-                f"Caractéristiques relancées (meilleur jet gardé),\n"
-                f"PV et MP restaurés au maximum!")
+            self._choisir_amelioration()
 
         if self.combat.est_fini():
             self._log("")
@@ -287,6 +283,35 @@ class RPGApp(tk.Tk):
             messagebox.showinfo("Fin du combat", self.combat.resultat())
             self.en_combat = False
             self.after(500, self._fiche)
+
+    def _choisir_amelioration(self):
+        """Fenêtre de choix d'une compétence à améliorer (+1D6) après un level up."""
+        if self.hero.ameliorations_en_attente <= 0:
+            return
+        fen = tk.Toplevel(self)
+        fen.title("Amélioration de compétence")
+        fen.configure(bg=COULEURS["fond"])
+        fen.resizable(False, False)
+
+        ttk.Label(fen, text=f"★ Niveau {self.hero.niveau} ! ★\n"
+                  "Choisissez une compétence à améliorer (+1D6) :",
+                  style="Header.TLabel").pack(pady=12)
+
+        cb = ttk.Combobox(fen, values=sorted(self.hero.competences.keys()),
+                          state="readonly", width=25)
+        cb.current(0)
+        cb.pack(pady=5)
+
+        def valider():
+            nom = cb.get()
+            ok, avant, apres = self.hero.choisir_amelioration(nom)
+            if ok:
+                self._log(f"★ {nom} améliorée : {avant}% → {apres}% ★")
+            fen.destroy()
+            self._rafraichir_combat()
+            self._choisir_amelioration()
+
+        ttk.Button(fen, text="Améliorer", command=valider).pack(pady=12)
 
     def _fuir(self):
         if messagebox.askyesno("Fuite", "Voulez-vous fuir le combat?"):

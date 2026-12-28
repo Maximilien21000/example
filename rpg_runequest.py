@@ -142,6 +142,7 @@ class Personnage:
     # Progression
     xp: int = 0
     niveau: int = 1
+    ameliorations_en_attente: int = 0
 
     def __post_init__(self):
         if not self.armes:
@@ -205,20 +206,25 @@ class Personnage:
         return False, val, val
 
     def monter_niveau(self):
-        """Monte de niveau : relance 3D6 par caractéristique, garde le meilleur.
-        PV et MP sont recalculés et restaurés au maximum."""
+        """Monte de niveau : les caractéristiques restent inchangées.
+        PV/MP restaurés, et une amélioration de compétence (+1D6, choix du joueur)
+        est mise en attente."""
         self.niveau += 1
-        mods = MODIFICATEURS_CLASSE.get(self.classe, {})
-        for carac in ("FOR", "CON", "SIZ", "DEX", "INT", "POW", "CHA"):
-            ancien = getattr(self, carac)
-            nouveau = _jet_carac(mods.get(carac, 0))
-            if nouveau > ancien:
-                setattr(self, carac, nouveau)
-        self.PV_max = max(1, (self.CON + self.SIZ) // 2)
         self.PV = self.PV_max
-        self.MP_max = max(0, self.POW // 5)
         self.MP = self.MP_max
         self.au_sol = False
+        self.ameliorations_en_attente += 1
+
+    def choisir_amelioration(self, nom: str) -> tuple[bool, int, int]:
+        """Dépense une amélioration de niveau : +1D6 sur la compétence choisie
+        (plafond 100%). Retourne (ok, ancienne_valeur, nouvelle_valeur)."""
+        if self.ameliorations_en_attente <= 0 or nom not in self.competences:
+            return False, 0, 0
+        val = self.competences[nom]
+        gain = random.randint(1, 6)
+        self.competences[nom] = min(100, val + gain)
+        self.ameliorations_en_attente -= 1
+        return True, val, self.competences[nom]
 
     def gagner_xp(self, montant: int) -> int:
         """Ajoute de l'XP. Retourne le nombre de niveaux gagnés."""
@@ -331,7 +337,8 @@ class Combat:
         msg = (f" {attaquant.nom} gagne {self.xp_par_ennemi} XP "
                f"({attaquant.xp}/{attaquant.seuil_niveau()}).")
         if niveaux:
-            msg += f" ★ {attaquant.nom} PASSE AU NIVEAU {attaquant.niveau}! ★"
+            msg += (f" ★ {attaquant.nom} PASSE AU NIVEAU {attaquant.niveau}! ★"
+                    f" Choisissez une compétence à améliorer (+1D6).")
         return msg
 
     def attaquer(self, attaquant: Personnage, defenseur: Personnage) -> str:
@@ -534,6 +541,21 @@ def main():
                 e.armure = 2
 
             combat_interactif([hero], ennemis)
+
+            # Améliorations de niveau en attente : choix du joueur
+            while hero.ameliorations_en_attente > 0:
+                print(f"\n★ NIVEAU {hero.niveau} ! Choisissez une compétence à améliorer (+1D6) ★")
+                comps = sorted(hero.competences.items())
+                for i, (nom_c, val_c) in enumerate(comps, 1):
+                    print(f"  {i}. {nom_c} : {val_c}%")
+                choix = input("Compétence (numéro): ")
+                try:
+                    nom_choisi = comps[int(choix) - 1][0]
+                except (ValueError, IndexError):
+                    nom_choisi = comps[0][0]
+                ok, avant, apres = hero.choisir_amelioration(nom_choisi)
+                if ok:
+                    print(f"{nom_choisi} : {avant}% → {apres}%")
 
             if input("\nSauvegarder? (o/n): ").lower() == "o":
                 sauvegarder({"hero": hero.to_dict(), "victories": 1})
