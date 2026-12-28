@@ -12,6 +12,7 @@ Jouez avec une **équipe de 3 personnages** que vous choisissez.
 - **`rpg_qt_sounds.py`** — effets sonores procéduraux (WAV générés au premier
   lancement avec la bibliothèque standard, lus via QSoundEffect)
 - **`rpg_icons.py`** — icônes tkinter dessinées sur Canvas
+- **`web/`** — version **web** (React + FastAPI, architecture Option A)
 
 ### Version Qt (recommandée)
 
@@ -130,6 +131,60 @@ Explorez des donjons générés aléatoirement (5 salles) :
 - Salles **piège** : jet d'Esquive pour les désamorcer (échec = 1D6 dégâts)
 - **Boss final** : Troll ou Dragonnet
 - Mort = fin de l'aventure ; fuir = abandon du donjon
+
+## Version Web (React + FastAPI)
+
+Une application web complète avec frontend **React** (Vite) et backend **FastAPI** (Python),
+jeu dans le navigateur.
+
+### Installation
+
+```bash
+# Backend
+cd web/backend
+pip install -r requirements.txt
+
+# Frontend
+cd web/frontend
+npm install
+npm run build
+```
+
+### Lancer en développement
+
+```bash
+# Terminal 1 — Backend (port 8000)
+cd web/backend && uvicorn main:app --reload
+
+# Terminal 2 — Frontend (port 5173, proxy /api vers 8000)
+cd web/frontend && npm run dev
+```
+
+Ouvrez http://localhost:5173
+
+### Lancer en production (un seul serveur)
+
+```bash
+cd web/backend && uvicorn main:app
+```
+
+FastAPI sert le build React (`frontend/dist`) et l'API sur http://localhost:8000
+
+### Structure
+
+```
+web/
+  backend/
+    main.py           # API FastAPI (endpoints /api/*)
+    game_service.py   # SessionJeu : encapsule le moteur rpg_runequest
+    requirements.txt
+  frontend/
+    src/
+      App.jsx         # Composant principal
+      api.js          # Client API
+      components/     # TeamSetup, CombatView, DungeonView, InventoryView, etc.
+      styles.css      # Thème fantasy sombre
+```
 
 ## Installation
 
