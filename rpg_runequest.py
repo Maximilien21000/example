@@ -236,7 +236,7 @@ class Personnage:
     sortileges: List[Sortilege] = field(default_factory=list)
     # État
     au_sol: bool = False
-    defend: bool = False  # +20 Esquive jusqu'au prochain tour
+    defend: bool = False  # +10 Esquive jusqu'au prochain tour
     # Progression
     xp: int = 0
     niveau: int = 1
@@ -320,16 +320,18 @@ class Personnage:
         """Tente d'améliorer une compétence après un jet réussi.
 
         Règle BRP : D100 ≤ moitié de la valeur → +1D4.
+        L'Esquive est plafonnée à 85% pour éviter les combats infinis.
         Retourne (améliorée, ancienne_valeur, nouvelle_valeur).
         """
         if not reussi or nom not in self.competences:
             return False, 0, 0
         val = self.competences[nom]
-        if val >= 100:
+        plafond = 85 if nom == "Esquive" else 100
+        if val >= plafond:
             return False, val, val
         if random.randint(1, 100) <= val // 2:
             gain = random.randint(1, 4)
-            self.competences[nom] = min(100, val + gain)
+            self.competences[nom] = min(plafond, val + gain)
             return True, val, self.competences[nom]
         return False, val, val
 
@@ -542,11 +544,11 @@ def creer_personnage(nom: str, classe: str) -> Personnage:
 BESTIAIRE = {
     "Gobelin": {
         "classe": Classes.VOYOU, "carac": (12, 10, 10, 14, 10, 10, 10),
-        "pv": 8, "armure": 2, "arme": ("Dague", "1D4+1"), "comp": 70, "xp": 40,
+        "pv": 6, "armure": 2, "arme": ("Dague", "1D4+1"), "comp": 70, "xp": 40,
     },
     "Loup géant": {
         "classe": Classes.VOYOU, "carac": (14, 12, 12, 16, 8, 10, 6),
-        "pv": 10, "armure": 0, "arme": ("Morsures", "1D6+1"), "comp": 75, "xp": 50,
+        "pv": 8, "armure": 0, "arme": ("Morsures", "1D6+1"), "comp": 75, "xp": 50,
     },
     "Squelette": {
         "classe": Classes.GUERRIER, "carac": (13, 13, 13, 12, 10, 12, 6),
@@ -608,7 +610,7 @@ def creer_monstre(type_nom: str, niveau_hero: int = 1) -> Personnage:
         degats = f"{degats}+{bonus // 2}"  # dégâts accrus avec le niveau
     p.armes = [Arme(nom=nom_arme, degats=degats)]
     comp = cfg["comp"] + 2 * bonus
-    p.competences = {nom_arme: comp, "Esquive": max(40, comp - 10)}
+    p.competences = {nom_arme: comp, "Esquive": max(30, comp - 20)}
     p.xp_valeur = int(cfg["xp"] * (1 + 0.25 * bonus))
     if cfg["classe"] in (Classes.MAGE, Classes.PRETRE, Classes.CHAMAN):
         p.sortileges = [Sortilege(nom="Trait de feu", cout_pow=1,
@@ -834,7 +836,7 @@ class Combat:
             })
         actions.append({
             "type": "defendre", "cible_type": None,
-            "label": "Défendre (+20 Esquive jusqu'au prochain tour)",
+            "label": "Défendre (+10 Esquive jusqu'au prochain tour)",
             "disponible": True,
         })
         # Consommables de l'inventaire COMMUN utilisables en combat
@@ -867,7 +869,7 @@ class Combat:
             messages.append(self.lancer_sort(hero, cible, action["sort"]))
         elif t == "defendre":
             hero.defend = True
-            messages.append(f"{hero.nom} se défend (+20 Esquive).")
+            messages.append(f"{hero.nom} se défend (+10 Esquive).")
         elif t == "conso":
             eq = next((e for e in self.inventaire
                        if e.nom == action["eq_nom"] and e.type == "conso"), None)
@@ -965,18 +967,19 @@ class Combat:
         ameliore, avant, apres = attaquant.utiliser_competence(arme.nom, True)
         note = f" ({arme.nom} progresse : {avant}% → {apres}%)" if ameliore else ""
 
-        # Le défenseur peut esquiver (+20 s'il était en position défensive,
-        # + bonus des gants/armures équipés)
+        # Le défenseur peut esquiver (+10 s'il était en position défensive,
+        # + bonus des gants/armures équipés). Esquive effective plafonnée à 85%.
         comp_esquive = defenseur.competences.get("Esquive", 25)
-        bonus_def = 20 if defenseur.defend else 0
+        bonus_def = 10 if defenseur.defend else 0
         bonus_eq = defenseur.bonus_esquive_total()
-        esquive, d100_def = defenseur.jet(
-            comp_esquive, defenseur.DEX - 10 + bonus_def + bonus_eq)
+        mod_esquive = defenseur.DEX - 10 + bonus_def + bonus_eq
+        esquive_effectif = min(85, comp_esquive + mod_esquive)
+        esquive, d100_def = defenseur.jet(esquive_effectif)
         if esquive:
             amp, av, ap = defenseur.utiliser_competence("Esquive", True)
             note_e = f" — Esquive de {defenseur.nom} progresse : {av}% → {ap}%" if amp else ""
             return (f"{attaquant.nom} touche {defenseur.nom} mais esquive! "
-                    f"(attaque D100={d100}, esquive D100={d100_def}/{comp_esquive}){note_e}")
+                    f"(attaque D100={d100}, esquive D100={d100_def}/{esquive_effectif}){note_e}")
 
         degats = arme.degats_aleatoires()
         vivant = defenseur.PV > 0
