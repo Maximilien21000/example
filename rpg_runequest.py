@@ -618,6 +618,10 @@ class Salle:
     type: str
     description: str
     monstres: List[Personnage] = field(default_factory=list)
+    environnement: str = "salle"  # "foret", "cave", "grotte", "salle"
+
+
+ENVIRONNEMENTS = ["foret", "cave", "grotte", "salle"]
 
 
 class Donjon:
@@ -632,9 +636,13 @@ class Donjon:
     def _generer(self, niveau: int):
         n = self.profondeur
         autorises = types_monstres_pour_niveau(niveau)
+        # Environnement dominant du donjon (toutes les salles en héritent,
+        # avec une petite variation possible)
+        dominant = random.choice(ENVIRONNEMENTS)
         for i in range(n - 1):
             roll = random.random()
             ratio = i / max(1, n - 1)
+            env = dominant if random.random() < 0.7 else random.choice(ENVIRONNEMENTS)
             if roll < 0.6:
                 # Les monstres s'adaptent à la profondeur DU DONJON,
                 # bornés par le niveau de l'équipe
@@ -647,11 +655,14 @@ class Donjon:
                 monos = [creer_monstre(random.choice(zone), niveau)
                          for _ in range(nb)]
                 noms = ", ".join(m.nom for m in monos)
-                self.salles.append(Salle(TYPE_COMBAT, f"Rencontre : {noms}!", monos))
+                self.salles.append(Salle(TYPE_COMBAT, f"Rencontre : {noms}!", monos,
+                                         environnement=env))
             elif roll < 0.8:
-                self.salles.append(Salle(TYPE_TREASURE, "Un coffre au trésor !", []))
+                self.salles.append(Salle(TYPE_TREASURE, "Un coffre au trésor !", [],
+                                         environnement=env))
             else:
-                self.salles.append(Salle(TYPE_PIEGE, "Un piège sur le passage !", []))
+                self.salles.append(Salle(TYPE_PIEGE, "Un piège sur le passage !", [],
+                                         environnement=env))
         # Boss final adapté au niveau de l'équipe (même progression)
         if niveau >= 7:
             boss = "Dragon"
@@ -662,7 +673,8 @@ class Donjon:
         else:
             boss = "Loup géant"
         self.salles.append(Salle(TYPE_BOSS, f"{boss} vous attend au fond du donjon!",
-                                 [creer_monstre(boss, niveau)]))
+                                 [creer_monstre(boss, niveau)],
+                                 environnement=dominant))
 
     def salle_courante(self) -> Optional[Salle]:
         if self.index < len(self.salles):
@@ -743,11 +755,13 @@ class Combat:
     """Gère un combat au tour par tour avec initiative DEX."""
 
     def __init__(self, heroes: List[Personnage], ennemis: List[Personnage],
-                 inventaire: Optional[List[Equipement]] = None):
+                 inventaire: Optional[List[Equipement]] = None,
+                 environnement: str = "salle"):
         self.heroes = heroes
         self.ennemis = ennemis
         self.tour = 0
         self.xp_par_ennemi = 50
+        self.environnement = environnement
         # Inventaire COMMUN de l'équipe : les butins y vont
         self.inventaire = inventaire if inventaire is not None else []
 

@@ -9,6 +9,8 @@ Jouez avec une **équipe de 3 personnages** que vous choisissez.
 - **`rpg_gui.py`** — version graphique tkinter (bibliothèque standard)
 - **`rpg_qt.py`** — version graphique **Qt / PySide6** (plus moderne)
 - **`rpg_qt_icons.py`** — icônes Qt dessinées avec QPainter
+- **`rpg_qt_sounds.py`** — effets sonores procéduraux (WAV générés au premier
+  lancement avec la bibliothèque standard, lus via QSoundEffect)
 - **`rpg_icons.py`** — icônes tkinter dessinées sur Canvas
 
 ### Version Qt (recommandée)
@@ -21,6 +23,20 @@ python3 rpg_qt.py
 Interface sombre avec widgets Qt, **carte de bataille** (arène en pavés, héros
 à gauche, monstres à droite, icônes + barres de PV), **carte de donjon**
 (pictogrammes de salles), onglets de fiche d'équipe et dialogues de level up.
+
+### Thèmes d'environnement et sons (Qt)
+
+- **Carte de bataille thématisée selon l'environnement** du combat :
+  - 🌲 **Forêt** : silhouettes d'arbres, sol verdoyant
+  - 🕳️ **Grotte** : stalactites et stalagmites
+  - 🪨 **Cave** : arêtes de roche brunes
+  - 🏛️ **Salle** : pavés de donjon avec torches murales
+- Chaque salle de donjon a son environnement (thème dominant par donjon),
+  les combats rapides tirent un environnement aléatoire ; le thème est
+  affiché dans le titre du combat.
+- **Effets sonores** générés proceduralement (aucun fichier externe) :
+  impact d'arme, attaque ratée, sortilège, victoire, défaite, level up, clic.
+  Bouton **🔊 Sons** dans l'écran de combat pour les activer/désactiver.
 
 ## Fonctionnalités
 

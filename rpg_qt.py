@@ -28,9 +28,11 @@ from rpg_runequest import (
     Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage, Equipe,
     Combat, Donjon, creer_personnage, creer_monstre,
     ouvrir_coffre, defuser_piege, types_monstres_pour_niveau,
+    ENVIRONNEMENTS,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
 from rpg_qt_icons import peindre_iconne, icone_pour_personnage
+from rpg_qt_sounds import SoundManager
 
 
 COULEURS = {
@@ -93,34 +95,99 @@ class IconWidget(QWidget):
 
 
 class BattleWidget(QWidget):
-    """Carte de bataille : arène en pavés, héros à gauche, monstres à droite."""
+    """Carte de bataille : arène thématisée selon l'environnement
+    (forêt, cave, grotte, salle), héros à gauche, monstres à droite."""
+
+    THEMES = {
+        "foret": {"fond": "#16230f", "pave": "#2d4a22", "motif": "#3a5a2a",
+                  "accent": "#6a9a4a", "sep": "#4a6a3a"},
+        "cave": {"fond": "#1a140e", "pave": "#3a2f24", "motif": "#4a3f30",
+                 "accent": "#8a6a4a", "sep": "#5a4a38"},
+        "grotte": {"fond": "#14141c", "pave": "#2a2a32", "motif": "#3a3a44",
+                   "accent": "#6a6a7a", "sep": "#4a4a58"},
+        "salle": {"fond": "#2a2138", "pave": "#2a2138", "motif": "#3a2f4a",
+                  "accent": "#4a3f5a", "sep": "#4a3f5a"},
+    }
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.equipe = Equipe()
+        self.equipe: list[Personnage] = []
         self.ennemis: list[Personnage] = []
+        self.theme = "salle"
         self.setMinimumHeight(200)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def set_combattants(self, equipe, ennemis):
-        self.equipe = equipe
+        self.equipe = équipe
         self.ennemis = ennemis
+        self.update()
+
+    def set_theme(self, theme: str):
+        if theme in self.THEMES:
+            self.theme = theme
         self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
-        p.fillRect(self.rect(), QColor("#2a2138"))
-        p.setPen(QPen(QColor("#3a2f4a"), 1))
+        theme = self.THEMES[self.theme]
+        p.fillRect(self.rect(), QColor(theme["fond"]))
+        self._dessiner_decor(p, w, h, theme)
+        # Pavés de sol
+        p.setPen(QPen(QColor(theme["motif"]), 1))
         for row in range(0, h, 34):
             offset = 36 if (row // 34) % 2 else 0
             for col in range(-72, w, 72):
                 p.drawRect(QRectF(col + offset, row, 68, 30))
-        p.setPen(QPen(QColor("#4a3f5a"), 2))
+        p.setPen(QPen(QColor(theme["sep"]), 2))
         p.drawLine(QPointF(w / 2, 8), QPointF(w / 2, h - 8))
         self._placers(p, self.equipe, "hero", w, h)
         self._placers(p, self.ennemis, "monstre", w, h)
+
+    def _dessiner_decor(self, p: QPainter, w: int, h: int, theme: dict):
+        """Motifs d'environnement : arbres (forêt), stalactites (grotte),
+        roches (cave), torches (salle)."""
+        motif = QColor(theme["motif"])
+        if self.theme == "foret":
+            # Silhouettes d'arbres le long des bords
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(motif)
+            for x in range(20, w, 90):
+                for base_y in (h - 10, 30):
+                    p.drawPolygon(QPolygonF([
+                        QPointF(x, base_y - 60), QPointF(x - 22, base_y),
+                        QPointF(x + 22, base_y)]))
+                    p.drawPolygon(QPolygonF([
+                        QPointF(x, base_y - 40), QPointF(x - 16, base_y + 10),
+                        QPointF(x + 16, base_y + 10)]))
+        elif self.theme == "grotte":
+            # Stalactites en haut et stalagmites en bas
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(motif)
+            for x in range(30, w, 70):
+                p.drawPolygon(QPolygonF([
+                    QPointF(x - 14, 0), QPointF(x + 14, 0),
+                    QPointF(x, 30 + (x * 7) % 25)]))
+                p.drawPolygon(QPolygonF([
+                    QPointF(x - 12, h), QPointF(x + 12, h),
+                    QPointF(x, h - 24 - (x * 5) % 20)]))
+        elif self.theme == "cave":
+            # Arêtes de roche diagonales
+            p.setPen(QPen(motif, 3))
+            for x in range(-50, w, 120):
+                p.drawLine(QPointF(x, h), QPointF(x + 60, h - 50))
+                p.drawLine(QPointF(x + 30, 0), QPointF(x + 80, 40))
+        else:  # salle : torches sur les murs latéraux
+            for y in range(40, h - 20, 90):
+                for x in (14, w - 14):
+                    p.setPen(QPen(QColor("#6a4a2a"), 4))
+                    p.drawLine(QPointF(x, y + 10), QPointF(x, y - 6))
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor("#f39c12"))
+                    p.drawEllipse(QRectF(x - 5, y - 18, 10, 14))
+                    p.setBrush(QColor("#f1c40f"))
+                    p.drawEllipse(QRectF(x - 2, y - 14, 4, 8))
 
     def _placers(self, p: QPainter, liste, cote: str, w: int, h: int):
         n = len(liste)
@@ -279,6 +346,7 @@ class MainWindow(QMainWindow):
         self.heros_a_jouer: list[Personnage] = []
         self._actions_courantes = []
         self._cibles_courantes = []
+        self.son = SoundManager()
 
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
@@ -500,9 +568,12 @@ class MainWindow(QMainWindow):
         types = types_monstres_pour_niveau(niveau)
         self.ennemis = [creer_monstre(random.choice(types), niveau)
                         for _ in range(2)]
+        env = random.choice(ENVIRONNEMENTS)
         self.combat = Combat(self.equipe.membres, self.ennemis,
-                             inventaire=self.equipe.inventaire)
+                             inventaire=self.equipe.inventaire,
+                             environnement=env)
         self.heros_a_jouer = self.combat.heroes_vivants()
+        self.battle.set_theme(env)
         self.battle.set_combattants(self.equipe.membres, self.ennemis)
         self._journal_vider()
         self._log("Des monstres surgissent de l'ombre!")
@@ -573,6 +644,10 @@ class MainWindow(QMainWindow):
 
     def _combat_donjon(self):
         self.heros_a_jouer = self.combat.heroes_vivants()
+        salle = self.donjon.salle_courante() if self.donjon else None
+        env = salle.environnement if salle else "salle"
+        self.combat.environnement = env
+        self.battle.set_theme(env)
         self.battle.set_combattants(self.equipe.membres, self.ennemis)
         self._journal_vider()
         self.stack.setCurrentWidget(self.page_combat)
@@ -620,7 +695,10 @@ class MainWindow(QMainWindow):
         grille = QGridLayout(groupe)
         self.lbl_hero_actif = QLabel()
         self.lbl_hero_actif.setObjectName("header")
-        grille.addWidget(self.lbl_hero_actif, 0, 0, 1, 4)
+        grille.addWidget(self.lbl_hero_actif, 0, 0, 1, 3)
+        b_sons = QPushButton("🔊 Sons")
+        b_sons.clicked.connect(self._basculer_sons)
+        grille.addWidget(b_sons, 0, 3)
         grille.addWidget(QLabel("Action :"), 1, 0)
         self.cb_action = QComboBox()
         self.cb_action.currentIndexChanged.connect(self._maj_cibles)
@@ -642,14 +720,16 @@ class MainWindow(QMainWindow):
 
     def _journal_vider(self):
         self.journal.clear()
+        env = self.combat.environnement if self.combat else "salle"
         if self.donjon_combat and self.donjon and not self.donjon.termine():
             self.map_combat.set_donjon(self.donjon)
             self.map_combat.show()
             self.lbl_titre_combat.setText(
-                f"Combat — Donjon salle {self.donjon.index + 1}/{len(self.donjon.salles)}")
+                f"Combat — Donjon salle {self.donjon.index + 1}/{len(self.donjon.salles)}"
+                f" ({env})")
         else:
             self.map_combat.hide()
-            self.lbl_titre_combat.setText("Combat — Équipe de 3")
+            self.lbl_titre_combat.setText(f"Combat — {env}")
 
     def _log(self, message: str):
         self.journal.appendPlainText(message)
@@ -688,6 +768,27 @@ class MainWindow(QMainWindow):
         if self._cibles_courantes:
             self.cb_cible.setCurrentIndex(0)
 
+    def _basculer_sons(self):
+        actif = self.son.basculer()
+        QMessageBox.information(self, "Sons",
+                                "Effets sonores activés." if actif
+                                else "Effets sonores désactivés.")
+
+    def _jouer_son_action(self, action: dict, messages: list):
+        """Choisit l'effet sonore selon l'action et son résultat."""
+        t = action["type"]
+        if t == "attaque":
+            if any("blesse" in m for m in messages):
+                self.son.jouer("impact")
+            else:
+                self.son.jouer("rate")
+        elif t == "sort":
+            self.son.jouer("sort")
+        elif t == "conso":
+            self.son.jouer("clic")
+        elif t == "defendre":
+            self.son.jouer("clic")
+
     def _jouer_tour(self):
         if not self.combat or self.combat.est_fini() or not self.heros_a_jouer:
             return
@@ -707,8 +808,10 @@ class MainWindow(QMainWindow):
                      else self._cibles_courantes[0])
 
         niveaux_avant = {id(h): h.niveau for h in self.equipe.membres}
-        for m in self.combat.jouer_action_hero(hero, action, cible):
+        messages = self.combat.jouer_action_hero(hero, action, cible)
+        for m in messages:
             self._log(m)
+        self._jouer_son_action(action, messages)
         self.heros_a_jouer.pop(0)
 
         if not self.heros_a_jouer and not self.combat.est_fini():
@@ -722,20 +825,24 @@ class MainWindow(QMainWindow):
         for h in self.equipe.membres:
             if h.niveau > niveaux_avant.get(id(h), h.niveau):
                 self._log(f"★ {h.nom} PASSE AU NIVEAU {h.niveau}! ★")
+                self.son.jouer("niveau")
                 self._choisir_amelioration(h)
 
         if self.combat.est_fini():
             self._log("")
             self._log("=== " + self.combat.resultat() + " ===")
             if not self.combat.heroes_vivants():
+                self.son.jouer("defaite")
                 QMessageBox.information(self, "Défaite", "Votre équipe est à terre... FIN.")
                 self._montrer_fiche()
             elif self.donjon_combat:
+                self.son.jouer("victoire")
                 self.donjon.avancer()
                 for h in self.equipe.membres:
                     self._choisir_amelioration(h)
                 self._montrer_donjon()
             else:
+                self.son.jouer("victoire")
                 QMessageBox.information(self, "Fin du combat", self.combat.resultat())
                 self._montrer_fiche()
         else:
