@@ -143,6 +143,7 @@ class Personnage:
     xp: int = 0
     niveau: int = 1
     ameliorations_en_attente: int = 0
+    xp_valeur: int = 50  # XP rapportés quand ce personnage est vaincu
 
     def __post_init__(self):
         if not self.armes:
@@ -307,6 +308,151 @@ def creer_personnage(nom: str, classe: str) -> Personnage:
 
 
 # ============================================================================
+# BESTIAAIRE
+# ============================================================================
+
+# carac = (FOR, CON, SIZ, DEX, INT, POW, CHA) — valeurs fixes pour l'équilibrage
+BESTIAIRE = {
+    "Gobelin": {
+        "classe": Classes.VOYOU, "carac": (12, 10, 10, 14, 10, 10, 10),
+        "pv": 8, "armure": 2, "arme": ("Dague", "1D4+1"), "comp": 70, "xp": 40,
+    },
+    "Loup géant": {
+        "classe": Classes.VOYOU, "carac": (14, 12, 12, 16, 8, 10, 6),
+        "pv": 10, "armure": 0, "arme": ("Morsures", "1D6+1"), "comp": 75, "xp": 50,
+    },
+    "Squelette": {
+        "classe": Classes.GUERRIER, "carac": (13, 13, 13, 12, 10, 12, 6),
+        "pv": 9, "armure": 2, "arme": ("Epée", "1D8"), "comp": 55, "xp": 55,
+    },
+    "Orc": {
+        "classe": Classes.GUERRIER, "carac": (16, 14, 12, 12, 10, 10, 8),
+        "pv": 12, "armure": 4, "arme": ("Hache", "1D8"), "comp": 65, "xp": 60,
+    },
+    "Troll": {
+        "classe": Classes.GUERRIER, "carac": (18, 16, 16, 10, 10, 12, 8),
+        "pv": 18, "armure": 6, "arme": ("Masse", "1D10+2"), "comp": 60, "xp": 90,
+    },
+    "Dragonnet": {
+        "classe": Classes.MAGE, "carac": (14, 14, 14, 14, 14, 16, 10),
+        "pv": 15, "armure": 4, "arme": ("Griffes", "1D8+1"), "comp": 65, "xp": 110,
+    },
+}
+
+BOSS_DONJON = ("Troll", "Dragonnet")
+
+
+def creer_monstre(type_nom: str) -> Personnage:
+    """Crée un monstre du bestiaire avec des statistiques fixes."""
+    cfg = BESTIAIRE[type_nom]
+    p = Personnage(nom=type_nom, classe=cfg["classe"])
+    p.FOR, p.CON, p.SIZ, p.DEX, p.INT, p.POW, p.CHA = cfg["carac"]
+    p.PV_max = p.PV = cfg["pv"]
+    p.MP_max = p.MP = max(0, p.POW // 5)
+    p.armure = cfg["armure"]
+    nom_arme, degats = cfg["arme"]
+    p.armes = [Arme(nom=nom_arme, degats=degats)]
+    comp = cfg["comp"]
+    p.competences = {nom_arme: comp, "Esquive": max(40, comp - 10)}
+    p.xp_valeur = cfg["xp"]
+    if cfg["classe"] in (Classes.MAGE, Classes.PRETRE, Classes.CHAMAN):
+        p.sortileges = [Sortilege(nom="Trait de feu", cout_pow=1, degats="1D6+2")]
+    return p
+
+
+# ============================================================================
+# DONJONS
+# ============================================================================
+
+TYPE_COMBAT = "combat"
+TYPE_TREASURE = "trésor"
+TYPE_PIEGE = "piège"
+TYPE_BOSS = "boss"
+
+
+@dataclass
+class Salle:
+    """Une salle de donjon."""
+    type: str
+    description: str
+    monstres: List[Personnage] = field(default_factory=list)
+
+
+class Donjon:
+    """Un donjon : succession de salles (combats, trésors, pièges) avec un boss final."""
+
+    def __init__(self, niveau_hero: int, profondeur: int = 5):
+        self.profondeur = profondeur
+        self.salles: List[Salle] = []
+        self.index = 0
+        self._generer(niveau_hero)
+
+    def _generer(self, niveau: int):
+        types = list(BESTIAIRE.keys())
+        for _ in range(self.profondeur - 1):
+            roll = random.random()
+            if roll < 0.6:
+                nb = random.randint(1, min(3, 1 + niveau // 2))
+                monos = [creer_monstre(random.choice(types)) for _ in range(nb)]
+                noms = ", ".join(m.nom for m in monos)
+                self.salles.append(Salle(TYPE_COMBAT, f"Rencontre : {noms}!", monos))
+            elif roll < 0.8:
+                self.salles.append(Salle(TYPE_TREASURE, "Un coffre au trésor !", []))
+            else:
+                self.salles.append(Salle(TYPE_PIEGE, "Un piège sur le passage !", []))
+        boss = random.choice(BOSS_DONJON)
+        self.salles.append(Salle(TYPE_BOSS, f"{boss} vous attend au fond du donjon!",
+                                 [creer_monstre(boss)]))
+
+    def salle_courante(self) -> Optional[Salle]:
+        if self.index < len(self.salles):
+            return self.salles[self.index]
+        return None
+
+    def avancer(self):
+        self.index += 1
+
+    def termine(self) -> bool:
+        return self.index >= len(self.salles)
+
+
+def ouvrir_coffre(hero: Personnage) -> str:
+    """Ouvre un coffre au trésor et accorde une récompense aléatoire."""
+    roll = random.random()
+    if roll < 0.35:
+        gain = random.randint(25, 75)
+        niveaux = hero.gagner_xp(gain)
+        msg = f"Coffre : {gain} XP trouvés! ({hero.xp}/{hero.seuil_niveau()})"
+        if niveaux:
+            msg += f" ★ NIVEAU {hero.niveau}! Choisissez une compétence à améliorer. ★"
+        return msg
+    elif roll < 0.65:
+        hero.guerir(hero.PV_max)
+        return "Coffre : potion de soins! PV restaurés au maximum."
+    elif roll < 0.85:
+        hero.armure += 1
+        return f"Coffre : plaque d'armure! Protection portée à {hero.armure}."
+    else:
+        hero.recupere_magie(hero.MP_max)
+        return "Coffre : élixir de magie! Points de magie restaurés."
+
+
+def defuser_piege(hero: Personnage) -> str:
+    """Tente de désamorcer un piège avec un jet d'Esquive. Échec = 1D6 dégâts."""
+    comp = hero.competences.get("Esquive", 25)
+    reussi, d100 = hero.jet(comp)
+    if reussi:
+        amp, av, ap = hero.utiliser_competence("Esquive", True)
+        msg = f"Piège esquivé de justesse (D100={d100})!"
+        if amp:
+            msg += f" Esquive progresse : {av}% → {ap}%."
+        return msg
+    degats = random.randint(1, 6)
+    hero.prend_degats(degats)
+    return f"Piège activé! (D100={d100}) {degats} dégâts! PV: {hero.PV}"
+
+
+# ============================================================================
 # SYSTÈME DE COMBAT AU TOUR PAR TOUR
 # ============================================================================
 
@@ -333,8 +479,9 @@ class Combat:
         """Accorde l'XP au héros qui a tué un ennemi."""
         if attaquant not in self.heroes:
             return ""
-        niveaux = attaquant.gagner_xp(self.xp_par_ennemi)
-        msg = (f" {attaquant.nom} gagne {self.xp_par_ennemi} XP "
+        gain = victime.xp_valeur
+        niveaux = attaquant.gagner_xp(gain)
+        msg = (f" {attaquant.nom} gagne {gain} XP "
                f"({attaquant.xp}/{attaquant.seuil_niveau()}).")
         if niveaux:
             msg += (f" ★ {attaquant.nom} PASSE AU NIVEAU {attaquant.niveau}! ★"
@@ -520,6 +667,46 @@ def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage]):
     print("="*50)
 
 
+def choisir_ameliorations_interactif(hero: Personnage):
+    """Fait choisir au joueur les compétences à améliorer (niveau up en attente)."""
+    while hero.ameliorations_en_attente > 0:
+        print(f"\n★ NIVEAU {hero.niveau} ! Choisissez une compétence à améliorer (+1D6) ★")
+        comps = sorted(hero.competences.items())
+        for i, (nom_c, val_c) in enumerate(comps, 1):
+            print(f"  {i}. {nom_c} : {val_c}%")
+        choix = input("Compétence (numéro): ")
+        try:
+            nom_choisi = comps[int(choix) - 1][0]
+        except (ValueError, IndexError):
+            nom_choisi = comps[0][0]
+        ok, avant, apres = hero.choisir_amelioration(nom_choisi)
+        if ok:
+            print(f"{nom_choisi} : {avant}% → {apres}%")
+
+
+def explorer_donjon(hero: Personnage):
+    """Parcourt un donjon salle par salle : combats, trésors, pièges, boss final."""
+    donjon = Donjon(hero.niveau)
+    print(f"\n🗝 Vous entrez dans un donjon de {len(donjon.salles)} salles!")
+    while not donjon.termine():
+        salle = donjon.salle_courante()
+        print(f"\n{'='*50}\n  SALLE {donjon.index + 1}/{len(donjon.salles)} — {salle.description}\n{'='*50}")
+        if salle.type in (TYPE_COMBAT, TYPE_BOSS):
+            combat_interactif([hero], salle.monstres)
+        elif salle.type == TYPE_TREASURE:
+            print(ouvrir_coffre(hero))
+        elif salle.type == TYPE_PIEGE:
+            print(defuser_piege(hero))
+        if hero.PV <= 0:
+            print("\nVous êtes à terre... Les ténèbres du donjon vous engloutissent. FIN.")
+            return
+        choisir_ameliorations_interactif(hero)
+        donjon.avancer()
+        if not donjon.termine():
+            input("Entrée pour la salle suivante...")
+    print("\n🎉 DONJON TERMINÉ! Vous en ressortez vivant et plus fort!")
+
+
 def main():
     print("Bienvenue dans le RPG RuneQuest!")
 
@@ -533,29 +720,19 @@ def main():
             hero = menu_creation()
             afficher_personnage(hero)
 
-            print("\nDes gobelins surgissent de l'ombre!")
-            ennemis = [creer_personnage("Gobelin 1", Classes.VOYOU),
-                       creer_personnage("Gobelin 2", Classes.VOYOU)]
-            for e in ennemis:
-                e.PV = e.PV_max = 8
-                e.armure = 2
+            print("\n1. Combat rapide (bestiaire aléatoire)")
+            print("2. Explorer un donjon")
+            mode = input("Choix: ")
 
-            combat_interactif([hero], ennemis)
+            if mode == "2":
+                explorer_donjon(hero)
+            else:
+                monos = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
+                         for _ in range(2)]
+                print(f"\nDes monstres surgissent: {', '.join(m.nom for m in monos)}!")
+                combat_interactif([hero], monos)
 
-            # Améliorations de niveau en attente : choix du joueur
-            while hero.ameliorations_en_attente > 0:
-                print(f"\n★ NIVEAU {hero.niveau} ! Choisissez une compétence à améliorer (+1D6) ★")
-                comps = sorted(hero.competences.items())
-                for i, (nom_c, val_c) in enumerate(comps, 1):
-                    print(f"  {i}. {nom_c} : {val_c}%")
-                choix = input("Compétence (numéro): ")
-                try:
-                    nom_choisi = comps[int(choix) - 1][0]
-                except (ValueError, IndexError):
-                    nom_choisi = comps[0][0]
-                ok, avant, apres = hero.choisir_amelioration(nom_choisi)
-                if ok:
-                    print(f"{nom_choisi} : {avant}% → {apres}%")
+            choisir_ameliorations_interactif(hero)
 
             if input("\nSauvegarder? (o/n): ").lower() == "o":
                 sauvegarder({"hero": hero.to_dict(), "victories": 1})

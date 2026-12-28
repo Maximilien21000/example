@@ -21,6 +21,20 @@ Un RPG en Python au tour par tour inspiré des classes et règles de **RuneQuest
   - Amélioration automatique des compétences après un jet réussi : D100 ≤ moitié de la valeur → +1D4 (règle BRP, plafond 100%)
 - Sauvegarde des parties (inclut niveau et XP)
 
+## Bestiaire
+
+6 types de monstres avec statistiques fixes et récompenses d'XP variables :
+Gobelin, Loup géant, Squelette, Orc, Troll, Dragonnet (lanceur de sorts).
+
+## Donjons
+
+Explorez des donjons générés aléatoirement (5 salles) :
+- Salles de **combat** contre 1 à 3 monstres du bestiaire
+- Salles **trésor** : XP, potion de soins, armure ou élixir de magie
+- Salles **piège** : jet d'Esquive pour les désamorcer (échec = 1D6 dégâts)
+- **Boss final** : Troll ou Dragonnet
+- Mort = fin de l'aventure ; fuir = abandon du donjon
+
 ## Installation
 
 ```bash

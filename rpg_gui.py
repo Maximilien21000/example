@@ -10,8 +10,10 @@ from tkinter import ttk, messagebox, scrolledtext
 import random
 
 from rpg_runequest import (
-    Classes, MODIFICATEURS_CLASSE, Arme, Sortilege, Personnage,
-    Combat, creer_personnage,
+    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Arme, Sortilege, Personnage,
+    Combat, Donjon, Salle, creer_personnage, creer_monstre,
+    ouvrir_coffre, defuser_piege,
+    TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
 
 
@@ -36,7 +38,8 @@ class RPGApp(tk.Tk):
         self.hero: Personnage | None = None
         self.ennemis: list[Personnage] = []
         self.combat: Combat | None = None
-        self.en_combat = False
+        self.donjon: Donjon | None = None
+        self.donjon_combat = False  # le combat en cours appartient-il au donjon ?
 
         self._style()
         self._accueil()
@@ -51,8 +54,7 @@ class RPGApp(tk.Tk):
                         foreground=COULEURS["accent"])
         style.configure("Header.TLabel", font=("Segoe UI", 12, "bold"),
                         foreground=COULEURS["or"])
-        style.configure("TButton", font=("Segoe UI", 10),
-                        padding=6)
+        style.configure("TButton", font=("Segoe UI", 10), padding=6)
         style.configure("Danger.TButton", foreground=COULEURS["rouge"])
         style.configure("TEntry", font=("Segoe UI", 10))
         style.configure("TCombobox", font=("Segoe UI", 10))
@@ -104,6 +106,8 @@ class RPGApp(tk.Tk):
     # ------------------------------------------------------------------
     def _fiche(self):
         self._clear()
+        self.donjon = None
+        self.donjon_combat = False
         p = self.hero
 
         principal = ttk.Frame(self, padding=15)
@@ -123,7 +127,7 @@ class RPGApp(tk.Tk):
                 row=0, column=i * 2, padx=(10, 2))
             ttk.Label(car, text=str(val)).grid(row=0, column=i * 2 + 1)
 
-        # PV / MP
+        # PV / MP / XP
         stats = ttk.Frame(principal)
         stats.pack(fill="x", pady=5)
         ttk.Label(stats, text=f"PV : {p.PV}/{p.PV_max}").pack(side="left", padx=10)
@@ -165,32 +169,105 @@ class RPGApp(tk.Tk):
         # Boutons
         boutons = ttk.Frame(principal)
         boutons.pack(fill="x", pady=10)
-        ttk.Button(boutons, text="🎔 Aventurer (Combat)",
-                   command=self._lancer_combat).pack(side="left", padx=5)
+        ttk.Button(boutons, text="⚔ Combat rapide",
+                   command=self._combat_rapide).pack(side="left", padx=5)
+        ttk.Button(boutons, text="🗝 Explorer un donjon",
+                   command=self._lancer_donjon).pack(side="left", padx=5)
         ttk.Button(boutons, text="Rejouer", command=self._accueil).pack(side="left", padx=5)
 
     # ------------------------------------------------------------------
-    # COMBAT
+    # COMBAT RAPIDE (bestiaire aléatoire)
     # ------------------------------------------------------------------
-    def _lancer_combat(self):
-        self.ennemis = [
-            creer_personnage("Gobelin A", Classes.VOYOU),
-            creer_personnage("Gobelin B", Classes.VOYOU),
-        ]
-        for e in self.ennemis:
-            e.PV = e.PV_max = 8
-            e.armure = 2
+    def _combat_rapide(self):
+        self.donjon = None
+        self.donjon_combat = False
+        self.ennemis = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
+                        for _ in range(2)]
         self.combat = Combat([self.hero], self.ennemis)
-        self.en_combat = True
+        self._ecran_combat()
+        self._log("Des monstres surgissent de l'ombre!")
+
+    # ------------------------------------------------------------------
+    # DONJON
+    # ------------------------------------------------------------------
+    def _lancer_donjon(self):
+        self.donjon = Donjon(self.hero.niveau)
+        self._etape_donjon()
+
+    def _etape_donjon(self):
+        """Affiche ou résout la salle courante du donjon."""
+        self._clear()
+        if self.donjon.termine():
+            messagebox.showinfo("Donjon terminé",
+                                "🎉 DONJON TERMINÉ!\nVous en ressortez vivant et plus fort!")
+            self._fiche()
+            return
+
+        salle = self.donjon.salle_courante()
+        principal = ttk.Frame(self, padding=15)
+        principal.pack(fill="both", expand=True)
+
+        ttk.Label(principal, text=f"Donjon — Salle {self.donjon.index + 1}/{len(self.donjon.salles)}",
+                  style="Titre.TLabel").pack(anchor="w")
+        ttk.Label(principal, text=salle.description,
+                  style="Header.TLabel").pack(anchor="w", pady=10)
+
+        # Journal
+        ttk.Label(principal, text="Journal :", style="Header.TLabel").pack(anchor="w")
+        self.journal = scrolledtext.ScrolledText(
+            principal, height=12, bg=COULEURS["fond"],
+            fg=COULEURS["texte"], insertbackground=COULEURS["texte"],
+            font=("Consolas", 9), wrap="word")
+        self.journal.pack(fill="both", expand=True, pady=5)
+        self.journal.configure(state="disabled")
+
+        actions = ttk.Frame(principal)
+        actions.pack(fill="x", pady=5)
+
+        if salle.type in (TYPE_COMBAT, TYPE_BOSS):
+            self.ennemis = salle.monstres
+            self.combat = Combat([self.hero], self.ennemis)
+            self.donjon_combat = True
+            ttk.Button(actions, text="⚔ Affronter!",
+                       command=self._combat_donjon).pack(side="left", padx=5)
+            self._log("Des monstres vous attaquent!")
+        elif salle.type == TYPE_TREASURE:
+            ttk.Button(actions, text="🎁 Ouvrir le coffre",
+                       command=lambda: self._salle_simple(ouvrir_coffre(self.hero))).pack(side="left", padx=5)
+        elif salle.type == TYPE_PIEGE:
+            ttk.Button(actions, text="💣 Désamorcer le piège",
+                       command=lambda: self._salle_simple(defuser_piege(self.hero))).pack(side="left", padx=5)
+
+        ttk.Button(actions, text="🏃 Quitter le donjon",
+                   style="Danger.TButton",
+                   command=self._fiche).pack(side="right", padx=5)
+
+    def _combat_donjon(self):
         self._ecran_combat()
 
+    def _salle_simple(self, resultat: str):
+        """Résout une salle trésor/piège et affiche le résultat."""
+        self._log(resultat)
+        if self.hero.PV <= 0:
+            messagebox.showinfo("Fin", "Le piège vous a tué... FIN.")
+            self._fiche()
+            return
+        self._choisir_amelioration()
+        self.donjon.avancer()
+        self._etape_donjon()
+
+    # ------------------------------------------------------------------
+    # ÉCRAN DE COMBAT (partagé combat rapide + donjon)
+    # ------------------------------------------------------------------
     def _ecran_combat(self):
         self._clear()
         principal = ttk.Frame(self, padding=10)
         principal.pack(fill="both", expand=True)
 
-        ttk.Label(principal, text=f"Tour {self.combat.tour + 1}",
-                  style="Titre.TLabel").pack(anchor="w")
+        titre = f"Tour {self.combat.tour + 1}"
+        if self.donjon_combat and self.donjon and not self.donjon.termine():
+            titre += f" — Donjon salle {self.donjon.index + 1}/{len(self.donjon.salles)}"
+        ttk.Label(principal, text=titre, style="Titre.TLabel").pack(anchor="w")
 
         # Zone de combat : héros à gauche, ennemis à droite
         zone = ttk.Frame(principal)
@@ -225,7 +302,6 @@ class RPGApp(tk.Tk):
                    command=self._fuir).pack(side="left", padx=5)
 
         self._rafraichir_combat()
-        self._log("Le combat commence! Que le meilleur gagne...")
 
     def _rafraichir_combat(self):
         for w in self.zone_heroes.winfo_children():
@@ -233,8 +309,7 @@ class RPGApp(tk.Tk):
         for w in self.zone_ennemis.winfo_children():
             w.destroy()
 
-        for h in [self.hero]:
-            self._carte_combattant(self.zone_heroes, h, False)
+        self._carte_combattant(self.zone_heroes, self.hero, False)
         for e in self.ennemis:
             self._carte_combattant(self.zone_ennemis, e, True)
 
@@ -280,10 +355,27 @@ class RPGApp(tk.Tk):
         if self.combat.est_fini():
             self._log("")
             self._log("=== " + self.combat.resultat() + " ===")
-            messagebox.showinfo("Fin du combat", self.combat.resultat())
-            self.en_combat = False
-            self.after(500, self._fiche)
+            if self.hero.PV <= 0:
+                messagebox.showinfo("Défaite", "Vous êtes à terre... FIN.")
+                self._fiche()
+            elif self.donjon_combat:
+                # Victoire dans une salle de donjon : on avance
+                self.donjon.avancer()
+                self._choisir_amelioration()
+                self._etape_donjon()
+            else:
+                messagebox.showinfo("Fin du combat", self.combat.resultat())
+                self._fiche()
 
+    def _fuir(self):
+        if messagebox.askyesno("Fuite", "Voulez-vous fuir?"):
+            if self.donjon_combat:
+                self._log("Vous prenez la fuite hors du donjon!")
+            self._fiche()
+
+    # ------------------------------------------------------------------
+    # CHOIX D'AMÉLIORATION (level up)
+    # ------------------------------------------------------------------
     def _choisir_amelioration(self):
         """Fenêtre de choix d'une compétence à améliorer (+1D6) après un level up."""
         if self.hero.ameliorations_en_attente <= 0:
@@ -308,16 +400,11 @@ class RPGApp(tk.Tk):
             if ok:
                 self._log(f"★ {nom} améliorée : {avant}% → {apres}% ★")
             fen.destroy()
-            self._rafraichir_combat()
+            if hasattr(self, "zone_heroes"):
+                self._rafraichir_combat()
             self._choisir_amelioration()
 
         ttk.Button(fen, text="Améliorer", command=valider).pack(pady=12)
-
-    def _fuir(self):
-        if messagebox.askyesno("Fuite", "Voulez-vous fuir le combat?"):
-            self.en_combat = False
-            self._log("Vous prenez la fuite!")
-            self._fiche()
 
     # ------------------------------------------------------------------
     def _clear(self):
