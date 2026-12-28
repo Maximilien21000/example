@@ -77,6 +77,7 @@ export default function App() {
         {aEquipe && contexte === 'combat' && combat && (
           <CombatView
             combat={combat}
+            messages={messages}
             onAction={(ai, ci) => update(api.action(ai, ci))}
             onFlee={() => update(api.fuir())}
           />

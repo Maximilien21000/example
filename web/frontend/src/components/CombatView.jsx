@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Icon } from './Icon.jsx'
 import { CharacterCard } from './CharacterCard.jsx'
 import { MapBackground } from './MapBackground.jsx'
+import { CombatAnimations, useCombatAnimations } from './CombatAnimations.jsx'
 import { sounds } from '../sounds.js'
 
 const ENV_LABELS = {
@@ -11,9 +12,10 @@ const ENV_LABELS = {
   salle: '🏛️ Salle',
 }
 
-export function CombatView({ combat, onAction, onFlee }) {
+export function CombatView({ combat, messages, onAction, onFlee }) {
   const [cible, setCible] = useState(null)
   const [actionEnAttente, setActionEnAttente] = useState(null)
+  const animations = useCombatAnimations(messages)
 
   if (!combat) return null
 
@@ -52,6 +54,11 @@ export function CombatView({ combat, onAction, onFlee }) {
 
       <div className="battlefield">
         <MapBackground environnement={combat.environnement} />
+        <CombatAnimations
+          animations={animations}
+          heroes={combat.heroes}
+          enemies={combat.ennemis}
+        />
         <div className="battlefield-content">
         <div className="ennemy-zone">
           <h3>👹 Ennemis</h3>
