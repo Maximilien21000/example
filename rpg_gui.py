@@ -109,7 +109,7 @@ class RPGApp(tk.Tk):
         principal = ttk.Frame(self, padding=15)
         principal.pack(fill="both", expand=True)
 
-        ttk.Label(principal, text=f"{p.nom} — {p.classe}",
+        ttk.Label(principal, text=f"{p.nom} — {p.classe} — Niveau {p.niveau}",
                   style="Titre.TLabel").pack(anchor="w")
 
         # Caractéristiques
@@ -129,6 +129,8 @@ class RPGApp(tk.Tk):
         ttk.Label(stats, text=f"PV : {p.PV}/{p.PV_max}").pack(side="left", padx=10)
         ttk.Label(stats, text=f"MP : {p.MP}/{p.MP_max}").pack(side="left", padx=10)
         ttk.Label(stats, text=f"Armure : {p.armure}").pack(side="left", padx=10)
+        ttk.Label(stats, text=f"XP : {p.xp}/{p.seuil_niveau()}",
+                  foreground=COULEURS["or"]).pack(side="left", padx=10)
 
         nb = ttk.Notebook(principal)
         nb.pack(fill="both", expand=True, pady=10)
@@ -241,7 +243,7 @@ class RPGApp(tk.Tk):
         carte.pack(fill="x", pady=5)
 
         couleur = COULEURS["rouge"] if ennemi else COULEURS["vert"]
-        nom = ttk.Label(carte, text=p.nom,
+        nom = ttk.Label(carte, text=f"{p.nom} (Niv. {p.niveau})",
                         font=("Segoe UI", 11, "bold"), foreground=couleur)
         nom.pack(anchor="w")
 
@@ -265,10 +267,19 @@ class RPGApp(tk.Tk):
     def _jouer_tour(self):
         if not self.combat or self.combat.est_fini():
             return
+        niveaux_avant = self.hero.niveau
         messages = self.combat.tour_combat()
         for m in messages:
             self._log(m)
         self._rafraichir_combat()
+
+        if self.hero.niveau > niveaux_avant:
+            self._log(f"★ {self.hero.nom} PASSE AU NIVEAU {self.hero.niveau}! ★")
+            messagebox.showinfo(
+                "Niveau supérieur !",
+                f"{self.hero.nom} passe au niveau {self.hero.niveau}!\n\n"
+                f"Caractéristiques relancées (meilleur jet gardé),\n"
+                f"PV et MP restaurés au maximum!")
 
         if self.combat.est_fini():
             self._log("")

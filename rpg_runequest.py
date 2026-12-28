@@ -139,6 +139,9 @@ class Personnage:
     sortileges: List[Sortilege] = field(default_factory=list)
     # État
     au_sol: bool = False
+    # Progression
+    xp: int = 0
+    niveau: int = 1
 
     def __post_init__(self):
         if not self.armes:
@@ -176,6 +179,56 @@ class Personnage:
     def competance_arme(self, arme: Arme) -> int:
         """Valeur de compétence pour une arme (défaut 50%)."""
         return self.competences.get(arme.nom, 50)
+
+    # ------------------------------------------------------------------
+    # AVANCEMENT (règles BRP / RuneQuest)
+    # ------------------------------------------------------------------
+    def seuil_niveau(self) -> int:
+        """XP nécessaires pour le prochain niveau (100 × niveau)."""
+        return self.niveau * 100
+
+    def utiliser_competence(self, nom: str, reussi: bool) -> tuple[bool, int, int]:
+        """Tente d'améliorer une compétence après un jet réussi.
+
+        Règle BRP : D100 ≤ moitié de la valeur → +1D4.
+        Retourne (améliorée, ancienne_valeur, nouvelle_valeur).
+        """
+        if not reussi or nom not in self.competences:
+            return False, 0, 0
+        val = self.competences[nom]
+        if val >= 100:
+            return False, val, val
+        if random.randint(1, 100) <= val // 2:
+            gain = random.randint(1, 4)
+            self.competences[nom] = min(100, val + gain)
+            return True, val, self.competences[nom]
+        return False, val, val
+
+    def monter_niveau(self):
+        """Monte de niveau : relance 3D6 par caractéristique, garde le meilleur.
+        PV et MP sont recalculés et restaurés au maximum."""
+        self.niveau += 1
+        mods = MODIFICATEURS_CLASSE.get(self.classe, {})
+        for carac in ("FOR", "CON", "SIZ", "DEX", "INT", "POW", "CHA"):
+            ancien = getattr(self, carac)
+            nouveau = _jet_carac(mods.get(carac, 0))
+            if nouveau > ancien:
+                setattr(self, carac, nouveau)
+        self.PV_max = max(1, (self.CON + self.SIZ) // 2)
+        self.PV = self.PV_max
+        self.MP_max = max(0, self.POW // 5)
+        self.MP = self.MP_max
+        self.au_sol = False
+
+    def gagner_xp(self, montant: int) -> int:
+        """Ajoute de l'XP. Retourne le nombre de niveaux gagnés."""
+        self.xp += montant
+        niveaux = 0
+        while self.xp >= self.seuil_niveau():
+            self.xp -= self.seuil_niveau()
+            self.monter_niveau()
+            niveaux += 1
+        return niveaux
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -258,6 +311,7 @@ class Combat:
         self.heroes = heroes
         self.ennemis = ennemis
         self.tour = 0
+        self.xp_par_ennemi = 50
 
     def _vivants(self, liste: List[Personnage]) -> List[Personnage]:
         return [p for p in liste if p.PV > 0]
@@ -269,28 +323,50 @@ class Combat:
         initiatives.sort(key=lambda x: x[0], reverse=True)
         return [p for _, p in initiatives]
 
+    def _distribution_xp(self, attaquant: Personnage, victime: Personnage) -> str:
+        """Accorde l'XP au héros qui a tué un ennemi."""
+        if attaquant not in self.heroes:
+            return ""
+        niveaux = attaquant.gagner_xp(self.xp_par_ennemi)
+        msg = (f" {attaquant.nom} gagne {self.xp_par_ennemi} XP "
+               f"({attaquant.xp}/{attaquant.seuil_niveau()}).")
+        if niveaux:
+            msg += f" ★ {attaquant.nom} PASSE AU NIVEAU {attaquant.niveau}! ★"
+        return msg
+
     def attaquer(self, attaquant: Personnage, defenseur: Personnage) -> str:
-        """Résout une attaque au corps à corps avec esquive."""
+        """Résout une attaque au corps à corps avec esquive et avancement."""
         arme = attaquant.armes[0] if attaquant.armes else Arme("Poings", "1D4")
+        if arme.nom not in attaquant.competences:
+            attaquant.competences[arme.nom] = 50
         comp = attaquant.competance_arme(arme)
         reussi, d100 = attaquant.jet(comp, arme.toucher)
 
         if not reussi:
             return f"{attaquant.nom} rate son attaque à l'{arme.nom} (D100={d100}, cible={comp})"
 
+        # Avancement BRP : la compétence d'arme peut progresser
+        ameliore, avant, apres = attaquant.utiliser_competence(arme.nom, True)
+        note = f" ({arme.nom} progresse : {avant}% → {apres}%)" if ameliore else ""
+
         # Le défenseur peut esquiver
         comp_esquive = defenseur.competences.get("Esquive", 25)
         esquive, d100_def = defenseur.jet(comp_esquive, defenseur.DEX - 10)
         if esquive:
+            amp, av, ap = defenseur.utiliser_competence("Esquive", True)
+            note_e = f" — Esquive de {defenseur.nom} progresse : {av}% → {ap}%" if amp else ""
             return (f"{attaquant.nom} touche {defenseur.nom} mais esquive! "
-                    f"(attaque D100={d100}, esquive D100={d100_def}/{comp_esquive})")
+                    f"(attaque D100={d100}, esquive D100={d100_def}/{comp_esquive}){note_e}")
 
         degats = arme.degats_aleatoires()
+        vivant = defenseur.PV > 0
         au_sol = defenseur.prend_degats(degats)
         msg = f"{attaquant.nom} blesse {defenseur.nom} avec {arme.nom}: {degats} dégâts (PV: {defenseur.PV})"
         if au_sol:
             msg += f" — {defenseur.nom} EST À TERRE!"
-        return msg
+        if vivant and defenseur.PV <= 0:
+            msg += self._distribution_xp(attaquant, defenseur)
+        return msg + note
 
     def lancer_sort(self, lanceur: Personnage, cible: Personnage, sort: Sortilege) -> str:
         """Lance un sortilège aux dépens de points de magie."""
@@ -306,10 +382,13 @@ class Combat:
         lanceur.MP -= sort.cout_pow
         succes, degats = sort.lance()
         if degats > 0:
+            vivant = cible.PV > 0
             au_sol = cible.prend_degats(degats)
             msg = f"{lanceur.nom} lance {sort.nom} sur {cible.nom}: {degats} dégâts (PV: {cible.PV})"
             if au_sol:
                 msg += f" — {cible.nom} EST À TERRE!"
+            if vivant and cible.PV <= 0:
+                msg += self._distribution_xp(lanceur, cible)
             return msg
         else:
             cible.guerir(2 * lanceur.INT // 10 + 1)
@@ -375,11 +454,12 @@ def charger(filename: str = "sauvegarde_rpg.json") -> Optional[Dict[str, Any]]:
 
 def afficher_personnage(p: Personnage):
     print(f"\n{'='*50}")
-    print(f"  {p.nom} — {p.classe} ({p.genre}, {p.age} ans)")
+    print(f"  {p.nom} — {p.classe} ({p.genre}, {p.age} ans) — Niveau {p.niveau}")
     print(f"{'='*50}")
     print(f"FOR:{p.FOR}  CON:{p.CON}  SIZ:{p.SIZ}  DEX:{p.DEX}")
     print(f"INT:{p.INT}  POW:{p.POW}  CHA:{p.CHA}")
     print(f"PV: {p.PV}/{p.PV_max}   MP: {p.MP}/{p.MP_max}   Armure: {p.armure}")
+    print(f"XP: {p.xp}/{p.seuil_niveau()} (prochain niveau)")
     print("\nCompétences:")
     for nom, val in sorted(p.competences.items()):
         print(f"  {nom}: {val}%")
