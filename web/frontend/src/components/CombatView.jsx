@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Icon } from './Icon.jsx'
 import { CharacterCard } from './CharacterCard.jsx'
+import { MapBackground } from './MapBackground.jsx'
 import { sounds } from '../sounds.js'
 
 const ENV_LABELS = {
@@ -50,6 +51,8 @@ export function CombatView({ combat, onAction, onFlee }) {
       </div>
 
       <div className="battlefield">
+        <MapBackground environnement={combat.environnement} />
+        <div className="battlefield-content">
         <div className="ennemy-zone">
           <h3>👹 Ennemis</h3>
           <div className="ennemy-row">
@@ -85,6 +88,7 @@ export function CombatView({ combat, onAction, onFlee }) {
               </div>
             ))}
           </div>
+        </div>
         </div>
       </div>
 

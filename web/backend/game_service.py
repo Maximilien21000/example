@@ -127,9 +127,29 @@ class SessionJeu:
         for i, data in enumerate(membres_data[:3]):
             nom = (data.get("nom") or "").strip() or f"Aventurier{i + 1}"
             classe = data.get("classe") or rpg.Classes.GUERRIER
-            if classe not in rpg.MODIFICATEURS_CLASSE:
-                classe = rpg.Classes.GUERRIER
-            membres.append(rpg.creer_personnage(nom, classe))
+            if classe == "Loup":
+                # Loup PJ : stats basées sur le Loup géant
+                membre = rpg.creer_personnage(nom, rpg.Classes.VOYOU)
+                membre.classe = "Loup"
+                membre.FOR = 14
+                membre.CON = 12
+                membre.SIZ = 12
+                membre.DEX = 16
+                membre.INT = 8
+                membre.POW = 10
+                membre.CHA = 6
+                membre.PV_max = 10
+                membre.PV = 10
+                membre.MP_max = 2
+                membre.MP = 2
+                membre.competences = {"Morsures": 75, "Esquive": 65, "Pistage": 60, "Survie": 50}
+                membre.armes = [rpg.Arme("Morsures", "1D6+1")]
+                membre.sortileges = []
+                membres.append(membre)
+            elif classe not in rpg.MODIFICATEURS_CLASSE:
+                membres.append(rpg.creer_personnage(nom, rpg.Classes.GUERRIER))
+            else:
+                membres.append(rpg.creer_personnage(nom, classe))
         self.equipe = rpg.Equipe(membres=membres)
         self.combat = None
         self.donjon = None
@@ -207,7 +227,7 @@ class SessionJeu:
         elif salle.type == rpg.TYPE_PIEGE:
             meneur = self.equipe.premier_vivant()
             if meneur:
-                self._msg(rpg.defuser_piege(menteur))
+                self._msg(rpg.defuser_piege(meneur))
         else:
             self._msg("Aucune action à faire ici.")
             return

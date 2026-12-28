@@ -77,6 +77,17 @@ const paths = {
       <path d="M10 11 L14 11" stroke="#000" strokeWidth="1" />
     </>
   ),
+  Loup: (
+    <>
+      <path d="M4 18 Q4 10 12 10 Q20 10 20 18" fill="currentColor" opacity="0.7" />
+      <circle cx="12" cy="8" r="5" fill="currentColor" />
+      <path d="M8 5 L6 1 L10 4 Z" fill="currentColor" />
+      <path d="M16 5 L18 1 L14 4 Z" fill="currentColor" />
+      <circle cx="10" cy="8" r="1" fill="#000" />
+      <circle cx="14" cy="8" r="1" fill="#000" />
+      <path d="M10 11 L14 11" stroke="#000" strokeWidth="1" />
+    </>
+  ),
   Squelette: (
     <>
       <circle cx="12" cy="7" r="4" fill="none" stroke="currentColor" strokeWidth="2" />

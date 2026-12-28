@@ -1,5 +1,6 @@
 import React from 'react'
 import { Icon } from './Icon.jsx'
+import { MapBackground } from './MapBackground.jsx'
 import { sounds } from '../sounds.js'
 
 const ENV_LABELS = {
@@ -30,6 +31,8 @@ export function DungeonView({ donjon, onAffronter, onSalleSimple }) {
       </div>
 
       <div className="room-card">
+        <MapBackground environnement={salle.environnement} />
+        <div className="room-card-content">
         <div className="room-icon">{TYPE_ICONS[salle.type] || '❓'}</div>
         <div className="room-info">
           <span className="env-badge">{ENV_LABELS[salle.environnement] || salle.environnement}</span>
@@ -43,6 +46,7 @@ export function DungeonView({ donjon, onAffronter, onSalleSimple }) {
               ))}
             </div>
           )}
+        </div>
         </div>
       </div>
 
