@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { api } from './api.js'
+import { playSoundsForMessages, sounds, setSoundEnabled, isSoundEnabled } from './sounds.js'
 import { TeamSetup } from './components/TeamSetup.jsx'
 import { CombatView } from './components/CombatView.jsx'
 import { DungeonView } from './components/DungeonView.jsx'
@@ -10,6 +11,7 @@ export default function App() {
   const [etat, setEtat] = useState(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('équipe')
+  const [sonsOn, setSonsOn] = useState(isSoundEnabled())
 
   useEffect(() => {
     api.etat().then((e) => { setEtat(e); setLoading(false) }).catch(() => setLoading(false))
@@ -17,7 +19,18 @@ export default function App() {
 
   const update = (promise) => {
     setLoading(true)
-    promise.then((e) => { setEtat(e); setLoading(false) }).catch(() => setLoading(false))
+    promise.then((e) => {
+      playSoundsForMessages(e.messages)
+      setEtat(e)
+      setLoading(false)
+    }).catch(() => setLoading(false))
+  }
+
+  const toggleSons = () => {
+    const newValue = !sonsOn
+    setSonsOn(newValue)
+    setSoundEnabled(newValue)
+    if (newValue) sounds.clic()
   }
 
   if (loading && !etat) return <div className="loading">Chargement...</div>
@@ -30,19 +43,24 @@ export default function App() {
     <div className="app">
       <header className="app-header">
         <h1>🐉 RPG RuneQuest</h1>
-        {aEquipe && (
-          <nav className="tabs">
-            {['équipe', 'inventaire'].map((t) => (
-              <button
-                key={t}
-                className={`tab ${tab === t ? 'active' : ''}`}
-                onClick={() => setTab(t)}
-              >
-                {t === 'équipe' ? '👥 Équipe' : '🎒 Inventaire'}
-              </button>
-            ))}
-          </nav>
-        )}
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <button className="btn btn-sm" onClick={toggleSons}>
+            {sonsOn ? '🔊 Sons' : '🔇 Sons'}
+          </button>
+          {aEquipe && (
+            <nav className="tabs">
+              {['équipe', 'inventaire'].map((t) => (
+                <button
+                  key={t}
+                  className={`tab ${tab === t ? 'active' : ''}`}
+                  onClick={() => { setTab(t); sounds.clic() }}
+                >
+                  {t === 'équipe' ? '👥 Équipe' : '🎒 Inventaire'}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
       </header>
 
       {messages.length > 0 && (
@@ -80,13 +98,13 @@ export default function App() {
               ))}
             </div>
             <div className="game-actions">
-              <button className="btn btn-danger btn-lg" onClick={() => update(api.combatRapide())}>
+              <button className="btn btn-danger btn-lg" onClick={() => { sounds.clic(); update(api.combatRapide()) }}>
                 ⚔️ Combat rapide
               </button>
-              <button className="btn btn-primary btn-lg" onClick={() => update(api.donjon())}>
+              <button className="btn btn-primary btn-lg" onClick={() => { sounds.clic(); update(api.donjon()) }}>
                 🏰 Entrer dans un donjon
               </button>
-              <button className="btn btn-sm" onClick={() => update(api.rejouer())}>
+              <button className="btn btn-sm" onClick={() => { sounds.clic(); update(api.rejouer()) }}>
                 🔄 Nouvelle partie
               </button>
             </div>

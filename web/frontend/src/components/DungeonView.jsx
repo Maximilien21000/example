@@ -1,5 +1,6 @@
 import React from 'react'
 import { Icon } from './Icon.jsx'
+import { sounds } from '../sounds.js'
 
 const ENV_LABELS = {
   foret: '🌲 Forêt',
@@ -47,12 +48,12 @@ export function DungeonView({ donjon, onAffronter, onSalleSimple }) {
 
       <div className="dungeon-actions">
         {salle.est_combat && (
-          <button className="btn btn-danger btn-lg" onClick={onAffronter}>
+          <button className="btn btn-danger btn-lg" onClick={() => { sounds.clic(); onAffronter() }}>
             ⚔️ Affronter les monstres
           </button>
         )}
         {(salle.est_treasure || salle.est_piege) && (
-          <button className="btn btn-primary btn-lg" onClick={onSalleSimple}>
+          <button className="btn btn-primary btn-lg" onClick={() => { sounds.coffre(); onSalleSimple() }}>
             {salle.est_treasure ? '💰 Ouvrir le coffre' : '🪤 Désactiver le piège'}
           </button>
         )}

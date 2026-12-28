@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Icon } from './Icon.jsx'
 import { CharacterCard } from './CharacterCard.jsx'
+import { sounds } from '../sounds.js'
 
 const ENV_LABELS = {
   foret: '🌲 Forêt',
@@ -19,6 +20,7 @@ export function CombatView({ combat, onAction, onFlee }) {
   const ennVivants = combat.ennemis.filter((e) => !e.au_sol)
 
   const choisirAction = (action) => {
+    sounds.clic()
     if (!action.cible_type) {
       onAction(action.index, null)
       setActionEnAttente(null)
@@ -30,6 +32,7 @@ export function CombatView({ combat, onAction, onFlee }) {
 
   const choisirCible = (index, liste) => {
     if (!actionEnAttente) return
+    sounds.clic()
     const vivants = actionEnAttente.cible_type === 'ennemi' ? ennVivants : heroesVivants
     const idx = liste === 'ennemi'
       ? combat.ennemis.findIndex((e) => e === vivants[index])
@@ -105,7 +108,7 @@ export function CombatView({ combat, onAction, onFlee }) {
               {a.label}
             </button>
           ))}
-          <button className="btn action-btn btn-flee" onClick={onFlee}>
+          <button className="btn action-btn btn-flee" onClick={() => { sounds.rate(); onFlee() }}>
             💨 Fuir le combat (jet DEX)
           </button>
         </div>
