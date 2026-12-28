@@ -254,12 +254,11 @@ class Personnage:
             self.competences = {"Esquive": 50, "Epée": 50}
 
     def jet(self, valeur: int, modificateur: int = 0) -> tuple[bool, int]:
-        """Lance un D100 contre une valeur cible. Critique si 01 ou 00 avec ≥ valeur."""
+        """Lance un D100 contre une valeur cible. Réussi si D100 ≤ cible."""
         d100 = random.randint(1, 100)
         cible = valeur + modificateur
         reussi = d100 <= cible
-        critique = d100 <= 5 or (d100 >= 96 and cible >= 95)
-        return reussi or critique, d100
+        return reussi, d100
 
     def prend_degats(self, degats: int) -> bool:
         """Applique des dégâts après armure. Retourne True si mise à terre."""
@@ -336,11 +335,21 @@ class Personnage:
         return False, val, val
 
     def monter_niveau(self):
-        """Monte de niveau : les caractéristiques restent inchangées.
-        PV/MP restaurés, et une amélioration de compétence (+1D6, choix du joueur)
-        est mise en attente."""
+        """Monte de niveau : toutes les caractéristiques augmentent (+1D3 chacune),
+        PV max +1D6, MP max +1 si POW le permet. PV/MP restaurés.
+        Une amélioration de compétence (+1D6, choix du joueur) est mise en attente."""
         self.niveau += 1
+        # Augmentation de toutes les caractéristiques
+        for attr in ("FOR", "CON", "SIZ", "DEX", "INT", "POW", "CHA"):
+            gain = random.randint(1, 3)
+            setattr(self, attr, getattr(self, attr) + gain)
+        # PV max +1D6
+        pv_gain = random.randint(1, 6)
+        self.PV_max += pv_gain
         self.PV = self.PV_max
+        # MP max augmente si POW le permet
+        if self.POW >= 11:
+            self.MP_max += 1
         self.MP = self.MP_max
         self.au_sol = False
         self.ameliorations_en_attente += 1
@@ -931,13 +940,21 @@ class Combat:
             h.defend = False
 
     def _distribution_xp(self, attaquant: Personnage, victime: Personnage) -> str:
-        """Accorde l'XP au héros qui a tué un ennemi, avec butin possible."""
+        """Répartit l'XP entre tous les héros vivants, avec butin possible."""
         if attaquant not in self.heroes:
             return ""
-        gain = victime.xp_valeur
-        niveaux = attaquant.gagner_xp(gain)
-        msg = (f" {attaquant.nom} gagne {gain} XP "
-               f"({attaquant.xp}/{attaquant.seuil_niveau()}).")
+        gain_total = victime.xp_valeur
+        vivants = [h for h in self.heroes if h.PV > 0]
+        if not vivants:
+            vivants = [attaquant]
+        part = max(1, gain_total // len(vivants))
+        msgs = []
+        for h in vivants:
+            niveaux = h.gagner_xp(part)
+            msgs.append(f"{h.nom} +{part} XP ({h.xp}/{h.seuil_niveau()})")
+            if niveaux:
+                msgs.append(f"★ {h.nom} PASSE AU NIVEAU {h.niveau}! ★")
+        msg = f" XP réparti: {' | '.join(msgs)}."
         butin = butin_monstre(victime.niveau)
         if butin:
             self.inventaire.append(butin)
@@ -945,9 +962,6 @@ class Combat:
                 msg += f" Butin : {butin.nom} ({butin.effet.upper()} +{butin.valeur})."
             else:
                 msg += f" Butin : {butin.nom} à équiper !"
-        if niveaux:
-            msg += (f" ★ {attaquant.nom} PASSE AU NIVEAU {attaquant.niveau}! ★"
-                    f" Choisissez une compétence à améliorer (+1D6).")
         return msg
 
     def attaquer(self, attaquant: Personnage, defenseur: Personnage,
@@ -996,11 +1010,12 @@ class Combat:
         if lanceur.MP < sort.cout_pow:
             return f"{lanceur.nom} n'a pas assez de MP pour {sort.nom}"
 
-        # Jet de POW contre difficulté du sort (base 50 + modificateur)
-        reussi, d100 = lanceur.jet(50 + lanceur.INT - 10)
+        # Jet de sort : taux de succès élevé (~95%), échec ~1/20
+        cible_sort = min(95, 85 + lanceur.INT)
+        reussi, d100 = lanceur.jet(cible_sort)
         if not reussi:
             lanceur.MP -= sort.cout_pow // 2  # Échec à mi-côt
-            return f"{lanceur.nom} rate {sort.nom} (D100={d100})! MP perdu: {sort.cout_pow // 2}"
+            return f"{lanceur.nom} rate {sort.nom} (D100={d100}/{cible_sort})! MP perdu: {sort.cout_pow // 2}"
 
         lanceur.MP -= sort.cout_pow
         succes, degats = sort.lance()
