@@ -82,8 +82,14 @@ Les coffres de donjon peuvent contenir des **armes et armures** à équiper :
   Cristal de mana (+3 MP), Élixir de mana (+6 MP) — à utiliser depuis
   l'inventaire, l'objet est consommé
 - Équipez ou utilisez les objets depuis la **fiche du personnage**
-  (Qt : inventaire avec bouton Équiper/Utiliser ; texte : menu dédié).
-  L'équipement est sauvegardé avec le personnage.
+  (Qt : onglet « Inventaire équipe » ; texte : menu dédié).
+- **Inventaire COMMUN à toute l'équipe** : tous les butins et trésors vont
+  dans un inventaire partagé ; vous choisissez quel membre équipe chaque objet.
+- **Restrictions RuneQuest par classe** : chaque objet indique ses restrictions —
+  ex. Armure de plates (Guerrier/Artisan), Cape d'ombres (Voyou/Mage/Chaman),
+  Gants d'ombres (Voyou/Mage), Masse du tonnerre (FOR 14+). Un membre ne peut
+  équiper que les objets autorisés pour sa classe et sa force.
+- L'équipement est sauvegardé avec l'équipe.
 
 ## Donjons
 

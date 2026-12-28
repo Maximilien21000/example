@@ -98,7 +98,12 @@ class Arme:
 
 @dataclass
 class Equipement:
-    """Un objet : arme, armure, gant ou consommable (potion/cristal)."""
+    """Un objet : arme, armure, gant ou consommable (potion/cristal).
+
+    Restrictions RuneQuest :
+    - classes : classes autorisées à équiper (vide = toutes les classes)
+    - force_min : FOR minimum requis pour utiliser l'objet
+    """
     nom: str
     type: str  # "arme", "armure", "gant", "conso"
     degats: str = ""      # pour les armes : ex "1D8+1"
@@ -107,34 +112,58 @@ class Equipement:
     bonus_esquive: int = 0  # bonus d'Esquive pour armures/gants
     effet: str = ""       # pour conso : "pv" ou "mp"
     valeur: int = 0       # pour conso : PV ou MP régénérés
+    classes: List[str] = field(default_factory=list)  # restrictions de classe
+    force_min: int = 0    # FOR minimum requis
 
     def en_arme(self) -> "Arme":
         return Arme(nom=self.nom, degats=self.degats or "1D4",
                     toucher=self.bonus_comp)
 
+    def restrictions_texte(self) -> str:
+        """Description des restrictions d'usage pour l'affichage."""
+        parts = []
+        if self.classes:
+            parts.append("/".join(self.classes))
+        if self.force_min:
+            parts.append(f"FOR {self.force_min}+")
+        return f" [{', '.join(parts)}]" if parts else ""
 
-# Équipements trouvables dans les coffres de donjon
+
+# Équipements trouvables dans les coffres de donjon et les butins.
+# Restrictions de classe et de force selon l'esprit de RuneQuest.
+G = Classes.GUERRIER
+V = Classes.VOYOU
+P = Classes.PRETRE
+M = Classes.MAGE
+C = Classes.CHAMAN
+A = Classes.ARTISAN
+
 ARMES_TREASURE = [
-    Equipement("Epée large", "arme", "1D10", bonus_comp=5),
-    Equipement("Hache de guerre", "arme", "1D10+1"),
+    Equipement("Epée large", "arme", "1D10", bonus_comp=5, force_min=10),
+    Equipement("Hache de guerre", "arme", "1D10+1", force_min=12,
+               classes=[G, A]),
     Equipement("Dague empoisonnée", "arme", "1D4+3", bonus_comp=10),
-    Equipement("Masse du tonnerre", "arme", "1D12"),
-    Equipement("Arc long", "arme", "1D8+2"),
-    Equipement("Lance de dragon", "arme", "1D10+2", bonus_comp=5),
+    Equipement("Masse du tonnerre", "arme", "1D12", force_min=14,
+               classes=[G, A]),
+    Equipement("Arc long", "arme", "1D8+2", classes=[V, C]),
+    Equipement("Lance de dragon", "arme", "1D10+2", bonus_comp=5,
+               force_min=12, classes=[G, C]),
 ]
 
 ARMURES_TREASURE = [
     Equipement("Cotte de mailles", "armure", protection=4),
-    Equipement("Armure de plates", "armure", protection=6),
-    Equipement("Bouclier massif", "armure", protection=3),
-    Equipement("Cape d'ombres", "armure", protection=2, bonus_esquive=10),
-    Equipement("Armure draconique", "armure", protection=8),
+    Equipement("Armure de plates", "armure", protection=6, classes=[G, A]),
+    Equipement("Bouclier massif", "armure", protection=3, classes=[G]),
+    Equipement("Cape d'ombres", "armure", protection=2, bonus_esquive=10,
+               classes=[V, M, C]),
+    Equipement("Armure draconique", "armure", protection=8, classes=[G, P]),
 ]
 
 GANTS_TREASURE = [
-    Equipement("Gants de fer", "gant", bonus_esquive=10),
-    Equipement("Gants d'ombres", "gant", bonus_esquive=15),
-    Equipement("Gants de dragon", "gant", protection=2, bonus_esquive=20),
+    Equipement("Gants de fer", "gant", bonus_esquive=10, classes=[G, A]),
+    Equipement("Gants d'ombres", "gant", bonus_esquive=15, classes=[V, M]),
+    Equipement("Gants de dragon", "gant", protection=2, bonus_esquive=20,
+               classes=[G, C]),
 ]
 
 CONSOMABLES = [
@@ -206,11 +235,10 @@ class Personnage:
     niveau: int = 1
     ameliorations_en_attente: int = 0
     xp_valeur: int = 50  # XP rapportés quand ce personnage est vaincu
-    # Équipement trouvé en donjon
-    inventaire: List[Equipement] = field(default_factory=list)
-    arme_eq_nom: str = ""    # nom de l'arme équipée (sinon première arme de base)
-    armure_eq_nom: str = ""  # nom de l'armure équipée
-    gant_eq_nom: str = ""    # nom des gants équipés
+    # Équipement équipé (objets Equipement, l'inventaire est commun à l'équipe)
+    arme_eq: Optional[Equipement] = None
+    armure_eq: Optional[Equipement] = None
+    gant_eq: Optional[Equipement] = None
 
     def __post_init__(self):
         if not self.armes:
@@ -250,80 +278,29 @@ class Personnage:
         return self.competences.get(arme.nom, 50)
 
     # ------------------------------------------------------------------
-    # ÉQUIPEMENT
+    # ÉQUIPEMENT (l'inventaire est commun à l'équipe : voir classe Equipe)
     # ------------------------------------------------------------------
     def arme_active(self) -> Arme:
         """Arme équipée : celle choisie, sinon la première arme de base."""
-        if self.arme_eq_nom:
-            for a in self.armes:
-                if a.nom == self.arme_eq_nom:
-                    return a
-            for eq in self.inventaire:
-                if eq.type == "arme" and eq.nom == self.arme_eq_nom:
-                    return eq.en_arme()
+        if self.arme_eq is not None:
+            return self.arme_eq.en_arme()
         return self.armes[0] if self.armes else Arme("Poings", "1D4")
 
     def protection_totale(self) -> int:
         """Protection de base + bonus de l'armure et des gants équipés."""
         bonus = 0
-        for eq in self.inventaire:
-            if eq.type in ("armure", "gant") and eq.nom in (self.armure_eq_nom,
-                                                            self.gant_eq_nom):
+        for eq in (self.armure_eq, self.gant_eq):
+            if eq is not None:
                 bonus += eq.protection
         return self.armure + bonus
 
     def bonus_esquive_total(self) -> int:
         """Bonus d'Esquive des gants et armures équipés."""
         bonus = 0
-        for eq in self.inventaire:
-            if eq.type in ("armure", "gant") and eq.nom in (self.armure_eq_nom,
-                                                            self.gant_eq_nom):
+        for eq in (self.armure_eq, self.gant_eq):
+            if eq is not None:
                 bonus += eq.bonus_esquive
         return bonus
-
-    def equiper(self, nom_obj: str) -> str:
-        """Équipe un objet de l'inventaire (arme, armure ou gant).
-        Les consommables se utilisent avec utiliser_conso()."""
-        for eq in self.inventaire:
-            if eq.nom != nom_obj:
-                continue
-            if eq.type == "arme":
-                self.arme_eq_nom = eq.nom
-                if all(a.nom != eq.nom for a in self.armes):
-                    self.armes.append(eq.en_arme())
-                if eq.nom not in self.competences:
-                    self.competences[eq.nom] = 50
-                return f"{self.nom} équipe {eq.nom} ({eq.degats})."
-            if eq.type == "gant":
-                self.gant_eq_nom = eq.nom
-                return (f"{self.nom} équipe {eq.nom} "
-                        f"(+{eq.bonus_esquive} Esquive).")
-            self.armure_eq_nom = eq.nom
-            return (f"{self.nom} équipe {eq.nom} "
-                    f"(protection totale : {self.protection_totale()}).")
-        return f"Objet introuvable : {nom_obj}"
-
-    def utiliser_conso(self, nom_obj: str) -> str:
-        """Consomme une potion ou un cristal : régénère PV ou MP."""
-        for i, eq in enumerate(self.inventaire):
-            if eq.nom != nom_obj or eq.type != "conso":
-                continue
-            if eq.effet == "pv":
-                avant = self.PV
-                self.guerir(eq.valeur)
-                self.inventaire.pop(i)
-                return (f"{self.nom} boit {eq.nom} : +{self.PV - avant} PV "
-                        f"({self.PV}/{self.PV_max}).")
-            avant_mp = self.MP
-            self.recupere_magie(eq.valeur)
-            self.inventaire.pop(i)
-            return (f"{self.nom} utilise {eq.nom} : +{self.MP - avant_mp} MP "
-                    f"({self.MP}/{self.MP_max}).")
-        return f"Consommable introuvable : {nom_obj}"
-
-    def ajouter_equipement(self, eq: Equipement):
-        """Ajoute un objet trouvé à l'inventaire."""
-        self.inventaire.append(eq)
 
     # ------------------------------------------------------------------
     # AVANCEMENT (règles BRP / RuneQuest)
@@ -388,12 +365,95 @@ class Personnage:
         data = dict(data)
         armes = [Arme(**a) for a in data.pop("armes", [])]
         sortileges = [Sortilege(**s) for s in data.pop("sortileges", [])]
-        inventaire = [Equipement(**e) for e in data.pop("inventaire", [])]
+        for slot in ("arme_eq", "armure_eq", "gant_eq"):
+            if data.get(slot):
+                data[slot] = Equipement(**data[slot])
         p = cls(**data)
         p.armes = armes
         p.sortileges = sortileges
-        p.inventaire = inventaire
         return p
+
+
+@dataclass
+class Equipe:
+    """Une équipe de personnages avec un inventaire COMMUN.
+
+    Les objets trouvés (butins, coffres) vont dans l'inventaire partagé ;
+    chaque membre équipe les objets selon les restrictions de sa classe
+    et de sa force (règles RuneQuest)."""
+    membres: List[Personnage] = field(default_factory=list)
+    inventaire: List[Equipement] = field(default_factory=list)
+
+    def vivants(self) -> List[Personnage]:
+        return [m for m in self.membres if m.PV > 0]
+
+    def premier_vivant(self) -> Optional[Personnage]:
+        v = self.vivants()
+        return v[0] if v else None
+
+    def niveau_max(self) -> int:
+        return max((m.niveau for m in self.membres), default=1)
+
+    def est_terminee(self) -> bool:
+        return not self.vivants()
+
+    def ajouter(self, eq: Equipement):
+        """Ajoute un objet trouvé à l'inventaire commun."""
+        self.inventaire.append(eq)
+
+    def equiper(self, membre: Personnage, nom_obj: str) -> str:
+        """Équipe un objet de l'inventaire commun à un membre,
+        en vérifiant les restrictions de classe et de force."""
+        eq = next((e for e in self.inventaire if e.nom == nom_obj), None)
+        if eq is None:
+            return f"Objet introuvable : {nom_obj}"
+        if eq.type == "conso":
+            return f"{nom_obj} est un consommable : utilisez « Utiliser »."
+        if eq.classes and membre.classe not in eq.classes:
+            return (f"{membre.nom} ({membre.classe}) ne peut pas équiper "
+                    f"{eq.nom} — réservé à : {', '.join(eq.classes)}.")
+        if eq.force_min and membre.FOR < eq.force_min:
+            return (f"{membre.nom} n'a pas la force requise pour {eq.nom} "
+                    f"(FOR {eq.force_min} requis, vous avez {membre.FOR}).")
+        self.inventaire.remove(eq)
+        if eq.type == "arme":
+            membre.arme_eq = eq
+            if eq.nom not in membre.competences:
+                membre.competences[eq.nom] = 50
+            return f"{membre.nom} équipe {eq.nom} ({eq.degats})."
+        if eq.type == "gant":
+            membre.gant_eq = eq
+            return f"{membre.nom} équipe {eq.nom} (+{eq.bonus_esquive} Esquive)."
+        membre.armure_eq = eq
+        return (f"{membre.nom} équipe {eq.nom} "
+                f"(protection totale : {membre.protection_totale()}).")
+
+    def utiliser_conso(self, membre: Personnage, nom_obj: str) -> str:
+        """Consomme un objet de l'inventaire commun (régénère PV ou MP)."""
+        eq = next((e for e in self.inventaire
+                   if e.nom == nom_obj and e.type == "conso"), None)
+        if eq is None:
+            return f"Consommable introuvable : {nom_obj}"
+        self.inventaire.remove(eq)
+        if eq.effet == "pv":
+            avant = membre.PV
+            membre.guerir(eq.valeur)
+            return (f"{membre.nom} boit {eq.nom} : +{membre.PV - avant} PV "
+                    f"({membre.PV}/{membre.PV_max}).")
+        avant_mp = membre.MP
+        membre.recupere_magie(eq.valeur)
+        return (f"{membre.nom} utilise {eq.nom} : +{membre.MP - avant_mp} MP "
+                f"({membre.MP}/{membre.MP_max}).")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"membres": [m.to_dict() for m in self.membres],
+                "inventaire": [asdict(e) for e in self.inventaire]}
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Equipe":
+        membres = [Personnage.from_dict(m) for m in data.get("membres", [])]
+        inventaire = [Equipement(**e) for e in data.get("inventaire", [])]
+        return cls(membres=membres, inventaire=inventaire)
 
 
 # ============================================================================
@@ -608,29 +668,35 @@ class Donjon:
         return self.index >= len(self.salles)
 
 
-def ouvrir_coffre(hero: Personnage) -> str:
-    """Ouvre un coffre au trésor : équipement, consommable, XP, soins ou magie."""
+def ouvrir_coffre(equipe: "Equipe") -> str:
+    """Ouvre un coffre au trésor : l'inventaire COMMUN reçoit les objets,
+    les effets personnels vont au meneur (premier vivant)."""
+    hero = equipe.premier_vivant()
+    if hero is None:
+        return "Personne pour ouvrir le coffre."
     roll = random.random()
     if roll < 0.25:
-        # Arme ou armure à équiper depuis la fiche du personnage
+        # Arme ou armure à équiper depuis l'inventaire commun
         table = random.choice([ARMES_TREASURE, ARMURES_TREASURE])
         eq = random.choice(table)
-        hero.ajouter_equipement(eq)
+        equipe.ajouter(eq)
         detail = (f"({eq.degats})" if eq.type == "arme"
                   else f"(+{eq.protection} protection)")
-        return (f"Coffre : vous trouvez {eq.nom} {detail}! "
-                f"Équipez-le depuis la fiche de {hero.nom}.")
+        return (f"Coffre : vous trouvez {eq.nom} {detail}{eq.restrictions_texte()}! "
+                f"Équipez-le depuis l'inventaire commun.")
     elif roll < 0.40:
         # Gant (bonus Esquive) ou consommable PV/MP
         if random.random() < 0.5:
             eq = random.choice(GANTS_TREASURE)
-            hero.ajouter_equipement(eq)
+            equipe.ajouter(eq)
             return (f"Coffre : vous trouvez {eq.nom} "
-                    f"(+{eq.bonus_esquive} Esquive)! Équipez-le depuis la fiche.")
+                    f"(+{eq.bonus_esquive} Esquive){eq.restrictions_texte()}! "
+                    f"Équipez-le depuis l'inventaire commun.")
         eq = random.choice(CONSOMABLES)
-        hero.ajouter_equipement(eq)
+        equipe.ajouter(eq)
         return (f"Coffre : vous trouvez {eq.nom} "
-                f"({eq.effet.upper()} +{eq.valeur})! Utilisez-le depuis la fiche.")
+                f"({eq.effet.upper()} +{eq.valeur})! Utilisez-le depuis "
+                f"l'inventaire commun.")
     elif roll < 0.65:
         gain = random.randint(25, 75)
         niveaux = hero.gagner_xp(gain)
@@ -668,11 +734,14 @@ def defuser_piege(hero: Personnage) -> str:
 class Combat:
     """Gère un combat au tour par tour avec initiative DEX."""
 
-    def __init__(self, heroes: List[Personnage], ennemis: List[Personnage]):
+    def __init__(self, heroes: List[Personnage], ennemis: List[Personnage],
+                 inventaire: Optional[List[Equipement]] = None):
         self.heroes = heroes
         self.ennemis = ennemis
         self.tour = 0
         self.xp_par_ennemi = 50
+        # Inventaire COMMUN de l'équipe : les butins y vont
+        self.inventaire = inventaire if inventaire is not None else []
 
     def _vivants(self, liste: List[Personnage]) -> List[Personnage]:
         return [p for p in liste if p.PV > 0]
@@ -683,7 +752,11 @@ class Combat:
         cible_type : "ennemi" (attaques, sorts offensifs), "allié" (soins), None.
         """
         actions: List[Dict[str, Any]] = []
-        for arme in hero.armes:
+        armes = list(hero.armes)
+        if hero.arme_eq is not None and all(
+                a.nom != hero.arme_eq.nom for a in armes):
+            armes.append(hero.arme_eq.en_arme())
+        for arme in armes:
             actions.append({
                 "type": "attaque", "arme": arme, "cible_type": "ennemi",
                 "label": f"Attaquer : {arme.nom} ({arme.degats}) — comp {hero.competance_arme(arme)}%",
@@ -758,7 +831,7 @@ class Combat:
                f"({attaquant.xp}/{attaquant.seuil_niveau()}).")
         butin = butin_monstre(victime.niveau)
         if butin:
-            attaquant.ajouter_equipement(butin)
+            self.inventaire.append(butin)
             if butin.type == "conso":
                 msg += f" Butin : {butin.nom} ({butin.effet.upper()} +{butin.valeur})."
             else:
@@ -875,10 +948,10 @@ def afficher_personnage(p: Personnage):
           f"   Esquive bonus: +{p.bonus_esquive_total()}")
     print(f"XP: {p.xp}/{p.seuil_niveau()} (prochain niveau)")
     print(f"Arme équipée : {p.arme_active().nom} ({p.arme_active().degats})")
-    if p.armure_eq_nom:
-        print(f"Armure équipée : {p.armure_eq_nom}")
-    if p.gant_eq_nom:
-        print(f"Gants équipés : {p.gant_eq_nom}")
+    if p.armure_eq is not None:
+        print(f"Armure équipée : {p.armure_eq.nom}")
+    if p.gant_eq is not None:
+        print(f"Gants équipés : {p.gant_eq.nom}")
     print("\nCompétences:")
     for nom, val in sorted(p.competences.items()):
         print(f"  {nom}: {val}%")
@@ -889,21 +962,34 @@ def afficher_personnage(p: Personnage):
         print("\nSortilèges:")
         for s in p.sortileges:
             print(f"  {s.nom} (MP: {s.cout_pow})")
-    if p.inventaire:
-        print("\nInventaire (équipement et consommables) :")
-        for eq in p.inventaire:
-            if eq.type == "arme":
-                detail = eq.degats
-            elif eq.type == "conso":
-                detail = f"{eq.effet.upper()} +{eq.valeur}"
-            elif eq.type == "gant":
-                detail = f"+{eq.bonus_esquive} Esquive"
-            else:
-                detail = f"+{eq.protection} protection"
-            marque = " [ÉQUIPÉ]" if eq.nom in (p.arme_eq_nom, p.armure_eq_nom,
-                                               p.gant_eq_nom) else ""
-            print(f"  {eq.nom} ({eq.type}, {detail}){marque}")
     print()
+
+
+def _desc_obj(eq: Equipement) -> str:
+    """Description d'un objet d'inventaire avec restrictions."""
+    if eq.type == "arme":
+        detail = eq.degats
+    elif eq.type == "conso":
+        detail = f"{eq.effet.upper()} +{eq.valeur}"
+    elif eq.type == "gant":
+        detail = f"+{eq.bonus_esquive} Esquive"
+        if eq.protection:
+            detail += f", +{eq.protection} prot."
+    else:
+        detail = f"+{eq.protection} prot."
+        if eq.bonus_esquive:
+            detail += f", +{eq.bonus_esquive} Esquive"
+    return f"{eq.nom} ({eq.type}, {detail}){eq.restrictions_texte()}"
+
+
+def afficher_inventaire(equipe: "Equipe"):
+    """Affiche l'inventaire COMMUN de l'équipe."""
+    print(f"\n--- Inventaire COMMUN de l'équipe ({len(equipe.inventaire)} objets) ---")
+    if not equipe.inventaire:
+        print("  (vide)")
+        return
+    for i, eq in enumerate(equipe.inventaire, 1):
+        print(f"  {i}. {_desc_obj(eq)}")
 
 
 def menu_equipe() -> List[Personnage]:
@@ -939,8 +1025,9 @@ def _choisir_cible(liste: List[Personnage], type_: str) -> Personnage:
         return liste[0]
 
 
-def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage]):
-    combat = Combat(heroes, ennemis)
+def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage],
+                      inventaire: Optional[List[Equipement]] = None):
+    combat = Combat(heroes, ennemis, inventaire=inventaire)
     print("\n" + "!"*50)
     print("  COMBAT!")
     print("!"*50)
@@ -1016,64 +1103,59 @@ def choisir_ameliorations_interactif(hero: Personnage):
             print(f"{nom_choisi} : {avant}% → {apres}%")
 
 
-def gerer_equipement_interactif(equipe: List[Personnage]):
-    """Permet d'équiper les objets et de consommer les potions/cristaux."""
-    for h in equipe:
-        if not h.inventaire:
-            continue
-        print(f"\n--- Inventaire de {h.nom} ---")
-        for i, eq in enumerate(h.inventaire, 1):
-            if eq.type == "arme":
-                detail = eq.degats
-            elif eq.type == "conso":
-                detail = f"{eq.effet.upper()} +{eq.valeur}"
-            elif eq.type == "gant":
-                detail = f"+{eq.bonus_esquive} Esquive"
-            else:
-                detail = f"+{eq.protection} protection"
-            marque = " [ÉQUIPÉ]" if eq.nom in (h.arme_eq_nom, h.armure_eq_nom,
-                                               h.gant_eq_nom) else ""
-            print(f"  {i}. {eq.nom} ({eq.type}, {detail}){marque}")
-        choix = input(f"Objet pour {h.nom} (numéro, Entrée pour passer): ")
-        if not choix.strip():
-            continue
-        try:
-            eq = h.inventaire[int(choix) - 1]
-        except (ValueError, IndexError):
-            print("Choix invalide.")
-            continue
-        if eq.type == "conso":
-            print(h.utiliser_conso(eq.nom))
-        else:
-            print(h.equiper(eq.nom))
+def gerer_equipement_interactif(equipe: "Equipe"):
+    """Gère l'inventaire COMMUN : équipe un objet à un membre ou consomme.
+    Les restrictions de classe et de force sont vérifiées par Equipe.equiper."""
+    if not equipe.inventaire:
+        return
+    afficher_inventaire(equipe)
+    print("\nMembres :")
+    for i, m in enumerate(equipe.membres, 1):
+        print(f"  {i}. {m.nom} ({m.classe}, FOR {m.FOR})")
+    choix_m = input("Pour quel membre ? (numéro, Entrée pour passer): ")
+    if not choix_m.strip():
+        return
+    try:
+        membre = equipe.membres[int(choix_m) - 1]
+    except (ValueError, IndexError):
+        print("Choix invalide.")
+        return
+    choix = input("Objet (numéro, Entrée pour passer): ")
+    if not choix.strip():
+        return
+    try:
+        eq = equipe.inventaire[int(choix) - 1]
+    except (ValueError, IndexError):
+        print("Choix invalide.")
+        return
+    if eq.type == "conso":
+        print(equipe.utiliser_conso(membre, eq.nom))
+    else:
+        print(equipe.equiper(membre, eq.nom))
 
 
-def _premier_vivant(equipe: List[Personnage]) -> Optional[Personnage]:
-    vivants = [h for h in equipe if h.PV > 0]
-    return vivants[0] if vivants else None
-
-
-def explorer_donjon(equipe: List[Personnage]):
+def explorer_donjon(equipe: "Equipe"):
     """Parcourt un donjon salle par salle avec toute l'équipe."""
-    donjon = Donjon(max(h.niveau for h in equipe))
+    donjon = Donjon(equipe.niveau_max())
     print(f"\n🗝 Vous entrez dans un donjon de {len(donjon.salles)} salles!")
     while not donjon.termine():
         salle = donjon.salle_courante()
         print(f"\n{'='*50}\n  SALLE {donjon.index + 1}/{len(donjon.salles)} — {salle.description}\n{'='*50}")
         if salle.type in (TYPE_COMBAT, TYPE_BOSS):
-            combat_interactif(equipe, salle.monstres)
+            combat_interactif(equipe.membres, salle.monstres,
+                              inventaire=equipe.inventaire)
         else:
-            meneur = _premier_vivant(equipe)
+            meneur = equipe.premier_vivant()
             if meneur is None:
                 break
             if salle.type == TYPE_TREASURE:
-                print(ouvrir_coffre(menteur))
+                print(ouvrir_coffre(equipe))
             elif salle.type == TYPE_PIEGE:
                 print(defuser_piege(menteur))
-        if _premier_vivant(equipe) is None:
+        if equipe.est_terminee():
             print("\nVotre équipe est à terre... Les ténèbres du donjon vous engloutissent. FIN.")
             return
-        for h in equipe:
+        for h in equipe.membres:
             choisir_ameliorations_interactif(h)
         gerer_equipement_interactif(equipe)
         donjon.avancer()
@@ -1092,33 +1174,37 @@ def main():
         choix = input("Choix: ")
 
         if choix == "1":
-            equipe = menu_equipe()
+            equipe = Equipe(membres=menu_equipe())
 
-            print("\n1. Combat rapide (bestiaire aléatoire)")
+            print("\n1. Combat rapide (monstres adaptés à votre niveau)")
             print("2. Explorer un donjon")
             mode = input("Choix: ")
 
             if mode == "2":
                 explorer_donjon(equipe)
             else:
-                monos = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
+                niveau = equipe.niveau_max()
+                types = types_monstres_pour_niveau(niveau)
+                monos = [creer_monstre(random.choice(types), niveau)
                          for _ in range(2)]
                 print(f"\nDes monstres surgissent: {', '.join(m.nom for m in monos)}!")
-                combat_interactif(equipe, monos)
+                combat_interactif(equipe.membres, monos,
+                                  inventaire=equipe.inventaire)
 
-            for h in equipe:
+            for h in equipe.membres:
                 choisir_ameliorations_interactif(h)
             gerer_equipement_interactif(equipe)
 
             if input("\nSauvegarder? (o/n): ").lower() == "o":
-                sauvegarder({"equipe": [h.to_dict() for h in equipe]})
+                sauvegarder({"equipe": equipe.to_dict()})
 
         elif choix == "2":
             data = charger()
             if data and "equipe" in data:
-                equipe = [Personnage.from_dict(d) for d in data["equipe"]]
-                for h in equipe:
+                equipe = Equipe.from_dict(data["equipe"])
+                for h in equipe.membres:
                     afficher_personnage(h)
+                afficher_inventaire(equipe)
             input("\nEntrée pour continuer...")
 
         elif choix == "3":

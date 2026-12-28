@@ -25,7 +25,7 @@ except ImportError:
     sys.exit("PySide6 est requis : installez-le avec `pip install PySide6`.")
 
 from rpg_runequest import (
-    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage,
+    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage, Equipe,
     Combat, Donjon, creer_personnage, creer_monstre,
     ouvrir_coffre, defuser_piege, types_monstres_pour_niveau,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
@@ -97,7 +97,7 @@ class BattleWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.equipe: list[Personnage] = []
+        self.equipe = Equipe()
         self.ennemis: list[Personnage] = []
         self.setMinimumHeight(200)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -271,7 +271,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("RPG RuneQuest — Équipe de 3 (Qt)")
         self.resize(960, 700)
 
-        self.equipe: list[Personnage] = []
+        self.equipe = Equipe()
         self.ennemis: list[Personnage] = []
         self.combat: Combat | None = None
         self.donjon: Donjon | None = None
@@ -328,10 +328,11 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.page_creation)
 
     def _former_equipe(self):
-        self.equipe = []
+        membres = []
         for i in range(3):
             nom = self.ents_nom[i].text().strip() or f"Aventurier{i + 1}"
-            self.equipe.append(creer_personnage(nom, self.cbs_classe[i].currentText()))
+            membres.append(creer_personnage(nom, self.cbs_classe[i].currentText()))
+        self.equipe = Equipe(membres=membres)
         self._montrer_fiche()
 
     # ------------------------------------------------------------------
@@ -366,9 +367,10 @@ class MainWindow(QMainWindow):
         self.donjon_combat = False
         while self.tabs_fiche.count():
             self.tabs_fiche.removeTab(0)
-        for m in self.equipe:
+        for m in self.equipe.membres:
             onglet = self._onglet_membre(m)
             self.tabs_fiche.addTab(onglet, f"{m.nom} ({m.classe})")
+        self.tabs_fiche.addTab(self._onglet_inventaire(), "🎒 Inventaire équipe")
         self.stack.setCurrentWidget(self.page_fiche)
 
     def _onglet_membre(self, p: Personnage) -> QWidget:
@@ -404,23 +406,47 @@ class MainWindow(QMainWindow):
         if p.sortileges:
             sorts = ", ".join(f"{s.nom} (MP {s.cout_pow})" for s in p.sortileges)
             lay.addWidget(QLabel(f"Sortilèges : {sorts}"))
-        # Inventaire d'équipement et consommables
-        if p.inventaire:
-            lbl_inv = QLabel("Inventaire :")
-            lbl_inv.setObjectName("header")
-            lay.addWidget(lbl_inv)
-            liste_eq = QListWidget()
-            for eq in p.inventaire:
-                liste_eq.addItem(QListWidgetItem((self._desc_obj(p, eq))))
-            lay.addWidget(liste_eq)
-            b_action = QPushButton("Équiper / Utiliser l'objet sélectionné")
-            b_action.clicked.connect(
-                lambda: self._action_objet(p, liste_eq))
-            lay.addWidget(b_action)
+        # Rappel des objets équipés (l'inventaire commun est dans son onglet)
+        eq_textes = []
+        if p.arme_eq is not None:
+            eq_textes.append(f"Arme : {p.arme_eq.nom}")
+        if p.armure_eq is not None:
+            eq_textes.append(f"Armure : {p.armure_eq.nom}")
+        if p.gant_eq is not None:
+            eq_textes.append(f"Gants : {p.gant_eq.nom}")
+        if eq_textes:
+            lbl = QLabel("Équipé : " + " | ".join(eq_textes))
+            lbl.setObjectName("header")
+            lay.addWidget(lbl)
         return w
 
-    def _desc_obj(self, p: Personnage, eq) -> str:
-        """Description d'un objet d'inventaire avec son effet et son état."""
+    def _onglet_inventaire(self) -> QWidget:
+        """Onglet de l'inventaire COMMUN à toute l'équipe."""
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lbl = QLabel("Inventaire commun — les objets trouvés par toute l'équipe "
+                     "sont partagés. Choisissez le membre qui equipped.")
+        lbl.setWordWrap(True)
+        lay.addWidget(lbl)
+        self.liste_inventaire = QListWidget()
+        for eq in self.equipe.inventaire:
+            self.liste_inventaire.addItem(
+                QListWidgetItem(self._desc_obj(eq)))
+        lay.addWidget(self.liste_inventaire)
+        sel = QHBoxLayout()
+        sel.addWidget(QLabel("Pour quel membre :"))
+        self.cb_membre_eq = QComboBox()
+        self.cb_membre_eq.addItems(
+            [f"{m.nom} ({m.classe}, FOR {m.FOR})" for m in self.equipe.membres])
+        sel.addWidget(self.cb_membre_eq)
+        lay.addLayout(sel)
+        b_action = QPushButton("Équiper / Utiliser l'objet sélectionné")
+        b_action.clicked.connect(self._action_objet_inventaire)
+        lay.addWidget(b_action)
+        return w
+
+    def _desc_obj(self, eq) -> str:
+        """Description d'un objet d'inventaire avec restrictions de classe."""
         if eq.type == "arme":
             detail = eq.degats
         elif eq.type == "conso":
@@ -433,22 +459,25 @@ class MainWindow(QMainWindow):
             detail = f"+{eq.protection} prot."
             if eq.bonus_esquive:
                 detail += f", +{eq.bonus_esquive} Esquive"
-        equipe = eq.nom in (p.arme_eq_nom, p.armure_eq_nom, p.gant_eq_nom)
-        return f"{eq.nom} ({eq.type}, {detail})" + (" [ÉQUIPÉ]" if equipe else "")
+        return f"{eq.nom} ({eq.type}, {detail}){eq.restrictions_texte()}"
 
-    def _action_objet(self, p: Personnage, liste_eq: QListWidget):
-        item = liste_eq.currentItem()
+    def _action_objet_inventaire(self):
+        item = self.liste_inventaire.currentItem()
         if item is None:
             QMessageBox.information(self, "Inventaire", "Sélectionnez un objet.")
             return
+        idx_m = self.cb_membre_eq.currentIndex()
+        if idx_m < 0 or idx_m >= len(self.equipe.membres):
+            return
+        membre = self.equipe.membres[idx_m]
         nom_obj = item.text().split(" (")[0]
-        eq = next((e for e in p.inventaire if e.nom == nom_obj), None)
+        eq = next((e for e in self.equipe.inventaire if e.nom == nom_obj), None)
         if eq is None:
             return
         if eq.type == "conso":
-            message = p.utiliser_conso(nom_obj)
+            message = self.equipe.utiliser_conso(membre, nom_obj)
         else:
-            message = p.equiper(nom_obj)
+            message = self.equipe.equiper(membre, nom_obj)
         QMessageBox.information(self, "Inventaire", message)
         self._montrer_fiche()
 
@@ -458,13 +487,14 @@ class MainWindow(QMainWindow):
     def _combat_rapide(self):
         self.donjon = None
         self.donjon_combat = False
-        niveau = max(h.niveau for h in self.equipe)
+        niveau = self.equipe.niveau_max()
         types = types_monstres_pour_niveau(niveau)
         self.ennemis = [creer_monstre(random.choice(types), niveau)
                         for _ in range(2)]
-        self.combat = Combat(self.equipe, self.ennemis)
+        self.combat = Combat(self.equipe.membres, self.ennemis,
+                             inventaire=self.equipe.inventaire)
         self.heros_a_jouer = self.combat.heroes_vivants()
-        self.battle.set_combattants(self.equipe, self.ennemis)
+        self.battle.set_combattants(self.equipe.membres, self.ennemis)
         self._journal_vider()
         self._log("Des monstres surgissent de l'ombre!")
         self.stack.setCurrentWidget(self.page_combat)
@@ -474,7 +504,7 @@ class MainWindow(QMainWindow):
     # DONJON
     # ------------------------------------------------------------------
     def _lancer_donjon(self):
-        self.donjon = Donjon(max(h.niveau for h in self.equipe))
+        self.donjon = Donjon(self.equipe.niveau_max())
         self._montrer_donjon()
 
     def _page_donjon(self):
@@ -510,7 +540,8 @@ class MainWindow(QMainWindow):
                 item.widget().deleteLater()
         if salle.type in (TYPE_COMBAT, TYPE_BOSS):
             self.ennemis = salle.monstres
-            self.combat = Combat(self.equipe, self.ennemis)
+            self.combat = Combat(self.equipe.membres, self.ennemis,
+                                 inventaire=self.equipe.inventaire)
             self.donjon_combat = True
             b = QPushButton("⚔ Affronter!")
             b.clicked.connect(self._combat_donjon)
@@ -533,22 +564,24 @@ class MainWindow(QMainWindow):
 
     def _combat_donjon(self):
         self.heros_a_jouer = self.combat.heroes_vivants()
-        self.battle.set_combattants(self.equipe, self.ennemis)
+        self.battle.set_combattants(self.equipe.membres, self.ennemis)
         self._journal_vider()
         self.stack.setCurrentWidget(self.page_combat)
         self._maj_controles()
 
     def _salle_simple(self, fonction):
-        vivants = [h for h in self.equipe if h.PV > 0]
-        if not vivants:
+        if self.equipe.est_terminee():
             self._montrer_fiche()
             return
-        self._log_donjon(fonction(vivants[0]))
-        if not [h for h in self.equipe if h.PV > 0]:
+        if fonction is ouvrir_coffre:
+            self._log_donjon(fonction(self.equipe))
+        else:
+            self._log_donjon(fonction(self.equipe.premier_vivant()))
+        if self.equipe.est_terminee():
             QMessageBox.information(self, "Fin", "Votre équipe est à terre... FIN.")
             self._montrer_fiche()
             return
-        for h in self.equipe:
+        for h in self.equipe.membres:
             self._choisir_amelioration(h)
         self.donjon.avancer()
         self._montrer_donjon()
@@ -664,7 +697,7 @@ class MainWindow(QMainWindow):
                      if 0 <= idx_c < len(self._cibles_courantes)
                      else self._cibles_courantes[0])
 
-        niveaux_avant = {id(h): h.niveau for h in self.equipe}
+        niveaux_avant = {id(h): h.niveau for h in self.equipe.membres}
         for m in self.combat.jouer_action_hero(hero, action, cible):
             self._log(m)
         self.heros_a_jouer.pop(0)
@@ -675,9 +708,9 @@ class MainWindow(QMainWindow):
             self.combat.fin_manche()
             self.heros_a_jouer = self.combat.heroes_vivants()
 
-        self.battle.set_combattants(self.equipe, self.ennemis)
+        self.battle.set_combattants(self.equipe.membres, self.ennemis)
 
-        for h in self.equipe:
+        for h in self.equipe.membres:
             if h.niveau > niveaux_avant.get(id(h), h.niveau):
                 self._log(f"★ {h.nom} PASSE AU NIVEAU {h.niveau}! ★")
                 self._choisir_amelioration(h)
@@ -690,7 +723,7 @@ class MainWindow(QMainWindow):
                 self._montrer_fiche()
             elif self.donjon_combat:
                 self.donjon.avancer()
-                for h in self.equipe:
+                for h in self.equipe.membres:
                     self._choisir_amelioration(h)
                 self._montrer_donjon()
             else:
@@ -729,7 +762,7 @@ class MainWindow(QMainWindow):
             ok, avant, apres = hero.choisir_amelioration(nom)
             if ok:
                 self._log(f"★ {hero.nom} : {nom} {avant}% → {apres}% ★")
-            self.battle.set_combattants(self.equipe, self.ennemis)
+            self.battle.set_combattants(self.equipe.membres, self.ennemis)
 
 
 # ============================================================================

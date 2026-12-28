@@ -10,12 +10,13 @@ from tkinter import ttk, messagebox, scrolledtext
 import random
 
 from rpg_runequest import (
-    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage,
+    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage, Equipe,
     Combat, Donjon, creer_personnage, creer_monstre, types_monstres_pour_niveau,
     ouvrir_coffre, defuser_piege,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
 from rpg_icons import peindre_iconne, icone_pour_personnage
+from rpg_runequest import _desc_obj as desc_obj_eq
 
 
 COULEURS = {
@@ -36,7 +37,7 @@ class RPGApp(tk.Tk):
         self.geometry("960x700")
         self.configure(bg=COULEURS["fond"])
 
-        self.equipe: list[Personnage] = []
+        self.equipe = Equipe()
         self.ennemis: list[Personnage] = []
         self.combat: Combat | None = None
         self.donjon: Donjon | None = None
@@ -102,11 +103,12 @@ class RPGApp(tk.Tk):
                    command=self._former_equipe).pack(pady=15)
 
     def _former_equipe(self):
-        self.equipe = []
+        membres = []
         for i in range(3):
             nom = self.ents_nom[i].get().strip() or f"Aventurier{i + 1}"
             classe = self.cbs_classe[i].get()
-            self.equipe.append(creer_personnage(nom, classe))
+            membres.append(creer_personnage(nom, classe))
+        self.equipe = Equipe(membres=membres)
         self._fiche()
 
     # ------------------------------------------------------------------
@@ -123,7 +125,7 @@ class RPGApp(tk.Tk):
 
         nb = ttk.Notebook(principal)
         nb.pack(fill="both", expand=True, pady=10)
-        for m in self.equipe:
+        for m in self.equipe.membres:
             onglet = ttk.Frame(nb)
             nb.add(onglet, text=f"{m.nom} ({m.classe})")
             self._onglet_membre(onglet, m)
@@ -134,6 +136,8 @@ class RPGApp(tk.Tk):
                    command=self._combat_rapide).pack(side="left", padx=5)
         ttk.Button(boutons, text="🗝 Explorer un donjon",
                    command=self._lancer_donjon).pack(side="left", padx=5)
+        ttk.Button(boutons, text="🎒 Inventaire équipe",
+                   command=self._inventaire_communa).pack(side="left", padx=5)
         ttk.Button(boutons, text="Rejouer", command=self._accueil).pack(side="left", padx=5)
 
     def _onglet_membre(self, parent, p: Personnage):
@@ -152,8 +156,19 @@ class RPGApp(tk.Tk):
             f"FOR:{p.FOR} CON:{p.CON} SIZ:{p.SIZ} DEX:{p.DEX} "
             f"INT:{p.INT} POW:{p.POW} CHA:{p.CHA}")).pack(anchor="w")
         ttk.Label(infos, text=(
-            f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}   Armure : {p.armure}"
+            f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}   "
+            f"Protection : {p.protection_totale()}   Esquive : +{p.bonus_esquive_total()}"
         )).pack(anchor="w", pady=3)
+        eqs = []
+        if p.arme_eq is not None:
+            eqs.append(f"Arme : {p.arme_eq.nom}")
+        if p.armure_eq is not None:
+            eqs.append(f"Armure : {p.armure_eq.nom}")
+        if p.gant_eq is not None:
+            eqs.append(f"Gants : {p.gant_eq.nom}")
+        if eqs:
+            ttk.Label(infos, text="Équipé : " + " | ".join(eqs),
+                      style="Header.TLabel").pack(anchor="w")
 
         tv = ttk.Treeview(parent, columns=("val",), show="tree headings", height=8)
         tv.heading("#0", text="Compétence")
@@ -175,11 +190,12 @@ class RPGApp(tk.Tk):
     def _combat_rapide(self):
         self.donjon = None
         self.donjon_combat = False
-        niveau = max(h.niveau for h in self.equipe)
+        niveau = self.equipe.niveau_max()
         types = types_monstres_pour_niveau(niveau)
         self.ennemis = [creer_monstre(random.choice(types), niveau)
                         for _ in range(2)]
-        self.combat = Combat(self.equipe, self.ennemis)
+        self.combat = Combat(self.equipe.membres, self.ennemis,
+                             inventaire=self.equipe.inventaire)
         self.heros_a_jouer = self.combat.heroes_vivants()
         self._ecran_combat()
         self._log("Des monstres surgissent de l'ombre!")
@@ -188,7 +204,7 @@ class RPGApp(tk.Tk):
     # DONJON
     # ------------------------------------------------------------------
     def _lancer_donjon(self):
-        self.donjon = Donjon(max(h.niveau for h in self.equipe))
+        self.donjon = Donjon(self.equipe.niveau_max())
         self._etape_donjon()
 
     def _etape_donjon(self):
@@ -228,7 +244,8 @@ class RPGApp(tk.Tk):
 
         if salle.type in (TYPE_COMBAT, TYPE_BOSS):
             self.ennemis = salle.monstres
-            self.combat = Combat(self.equipe, self.ennemis)
+            self.combat = Combat(self.equipe.membres, self.ennemis,
+                                 inventaire=self.equipe.inventaire)
             self.donjon_combat = True
             ttk.Button(actions, text="⚔ Affronter!",
                        command=self._combat_donjon).pack(side="left", padx=5)
@@ -249,17 +266,18 @@ class RPGApp(tk.Tk):
         self._ecran_combat()
 
     def _salle_simple(self, fonction):
-        """Résout une salle trésor/piège pour le meneur (premier vivant)."""
-        vivants = [h for h in self.equipe if h.PV > 0]
-        if not vivants:
+        if self.equipe.est_terminee():
             self._fiche()
             return
-        self._log(fonction(vivants[0]))
-        if not [h for h in self.equipe if h.PV > 0]:
+        if fonction is ouvrir_coffre:
+            self._log(fonction(self.equipe))
+        else:
+            self._log(fonction(self.equipe.premier_vivant()))
+        if self.equipe.est_terminee():
             messagebox.showinfo("Fin", "Votre équipe est à terre... FIN.")
             self._fiche()
             return
-        for h in self.equipe:
+        for h in self.equipe.membres:
             self._choisir_amelioration(h)
         self.donjon.avancer()
         self._etape_donjon()
@@ -350,7 +368,7 @@ class RPGApp(tk.Tk):
         c.create_line(w / 2, 8, w / 2, h - 8, fill="#4a3f5a", width=2)
         c.create_text(w / 2, 12, text="⚔", fill="#4a3f5a",
                       font=("TkDefaultFont", 14))
-        self._placers_combattants(c, self.equipe, cote="hero")
+        self._placers_combattants(c, self.equipe.membres, cote="hero")
         self._placers_combattants(c, self.ennemis, cote="monstre")
 
     def _placers_combattants(self, c, liste, cote):
@@ -549,7 +567,7 @@ class RPGApp(tk.Tk):
                      if 0 <= idx_c < len(self._cibles_courantes)
                      else self._cibles_courantes[0])
 
-        niveaux_avant = {id(h): h.niveau for h in self.equipe}
+        niveaux_avant = {id(h): h.niveau for h in self.equipe.membres}
         for m in self.combat.jouer_action_hero(hero, action, cible):
             self._log(m)
         self.heros_a_jouer.pop(0)
@@ -563,7 +581,7 @@ class RPGApp(tk.Tk):
 
         self._rafraichir_combat()
 
-        for h in self.equipe:
+        for h in self.equipe.membres:
             if h.niveau > niveaux_avant.get(id(h), h.niveau):
                 self._log(f"★ {h.nom} PASSE AU NIVEAU {h.niveau}! ★")
                 self._choisir_amelioration(h)
@@ -576,7 +594,7 @@ class RPGApp(tk.Tk):
                 self._fiche()
             elif self.donjon_combat:
                 self.donjon.avancer()
-                for h in self.equipe:
+                for h in self.equipe.membres:
                     self._choisir_amelioration(h)
                 self._etape_donjon()
             else:
@@ -622,6 +640,52 @@ class RPGApp(tk.Tk):
         ttk.Button(fen, text="Améliorer", command=valider).pack(pady=12)
 
     # ------------------------------------------------------------------
+    def _inventaire_communa(self):
+        """Fenêtre de l'inventaire COMMUN à toute l'équipe."""
+        fen = tk.Toplevel(self)
+        fen.title("Inventaire équipe")
+        fen.configure(bg=COULEURS["fond"])
+        fen.geometry("650x420")
+
+        ttk.Label(fen, text="Inventaire COMMUN — choisissez le membre "
+                  "qui doit équiper ou utiliser l'objet :",
+                  style="Header.TLabel").pack(pady=8)
+
+        liste = tk.Listbox(fen, font=("Consolas", 10))
+        liste.pack(fill="both", expand=True, padx=10, pady=5)
+        for eq in self.equipe.inventaire:
+            liste.insert("end", desc_obj_eq(eq))
+        if not self.equipe.inventaire:
+            liste.insert("end", "(inventaire vide)")
+        if self.equipe.inventaire:
+            liste.selection_set(0)
+
+        sel = ttk.Frame(fen)
+        sel.pack(fill="x", padx=10, pady=5)
+        ttk.Label(sel, text="Membre :").pack(side="left")
+        cb = ttk.Combobox(sel, state="readonly", width=32,
+                          values=[f"{m.nom} ({m.classe}, FOR {m.FOR})"
+                                  for m in self.equipe.membres])
+        cb.current(0)
+        cb.pack(side="left", padx=5)
+
+        def action():
+            selection = liste.curselection()
+            idx_m = cb.current()
+            if not selection or idx_m < 0:
+                return
+            eq = self.equipe.inventaire[selection[0]]
+            membre = self.equipe.membres[idx_m]
+            if eq.type == "conso":
+                msg = self.equipe.utiliser_conso(membre, eq.nom)
+            else:
+                msg = self.equipe.equiper(membre, eq.nom)
+            messagebox.showinfo("Inventaire", msg)
+            fen.destroy()
+            self._fiche()
+
+        ttk.Button(fen, text="Équiper / Utiliser", command=action).pack(pady=8)
+
     def _clear(self):
         for w in self.winfo_children():
             w.destroy()
