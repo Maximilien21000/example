@@ -119,7 +119,7 @@ class BattleWidget(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def set_combattants(self, equipe, ennemis):
-        self.equipe = équipe
+        self.equipe = equipe
         self.ennemis = ennemis
         self.update()
 
