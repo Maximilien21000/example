@@ -24,4 +24,5 @@ export const api = {
   utiliser: (membre_index, objet_nom) =>
     request('/inventaire/utiliser', { method: 'POST', body: JSON.stringify({ membre_index, objet_nom }) }),
   rejouer: () => request('/rejouer', { method: 'POST' }),
+  fuir: () => request('/fuir', { method: 'POST' }),
 }

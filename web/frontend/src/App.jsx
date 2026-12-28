@@ -60,6 +60,7 @@ export default function App() {
           <CombatView
             combat={combat}
             onAction={(ai, ci) => update(api.action(ai, ci))}
+            onFlee={() => update(api.fuir())}
           />
         )}
 

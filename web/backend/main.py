@@ -123,6 +123,12 @@ def rejouer():
     return session.etat()
 
 
+@app.post("/api/fuir")
+def fuir():
+    session.fuir()
+    return session.etat()
+
+
 # ----------------------------------------------------------------------
 # Service du frontend React (build de production)
 # ----------------------------------------------------------------------

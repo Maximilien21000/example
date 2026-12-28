@@ -208,6 +208,8 @@ body {
 .actions-panel h3 { color: var(--accent-bright); margin-bottom: 0.75rem; }
 .actions-grid { display: flex; flex-direction: column; gap: 0.5rem; }
 .action-btn { text-align: left; }
+.btn-flee { border-color: var(--xp); color: var(--xp); }
+.btn-flee:hover { background: var(--xp); color: var(--bg); }
 
 /* ---------- Donjon ---------- */
 .dungeon-view { }

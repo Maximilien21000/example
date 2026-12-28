@@ -105,6 +105,9 @@ export function CombatView({ combat, onAction, onFlee }) {
               {a.label}
             </button>
           ))}
+          <button className="btn action-btn btn-flee" onClick={onFlee}>
+            💨 Fuir le combat (jet DEX)
+          </button>
         </div>
       </div>
     </div>

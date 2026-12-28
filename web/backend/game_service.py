@@ -277,6 +277,45 @@ class SessionJeu:
         self.contexte = "accueil"
 
     # ------------------------------------------------------------------
+    def fuir(self):
+        """Tente de fuir le combat en cours (jet de DEX)."""
+        self._nets_messages()
+        if self.combat is None or self.combat.est_fini():
+            self._msg("Pas de combat en cours.")
+            return
+        # Le héros le plus rapide tente la fuite
+        vivants = [h for h in self.equipe.membres if h.PV > 0]
+        if not vivants:
+            return
+        plus_rapide = max(vivants, key=lambda h: h.DEX)
+        reussi, d100 = plus_rapide.jet(plus_rapide.DEX)
+        if reussi:
+            self._msg(f"💨 {plus_rapide.nom} réussit à fuir (D100={d100}, DEX={plus_rapide.DEX})!")
+            self._msg("Vous vous retirez du combat.")
+            if self.donjon_combat:
+                # En donjon, fuir = abandonner le donjon
+                self._msg("Vous abandonnez le donjon...")
+                self.donjon = None
+                self.donjon_combat = False
+            self.combat = None
+            self.heros_a_jouer = []
+            self.contexte = "fiche"
+        else:
+            self._msg(f"❌ {plus_rapide.nom} ne parvient pas à fuir (D100={d100}, DEX={plus_rapide.DEX})!")
+            self._msg("Les ennemis profitent de votre échec pour attaquer !")
+            for m in self.combat.tour_ennemis():
+                self._msg(m)
+            self.combat.fin_manche()
+            self.heros_a_jouer = self.combat.heroes_vivants()
+            if self.combat.est_fini():
+                self._msg("=== " + self.combat.resultat() + " ===")
+                if not self.combat.heroes_vivants():
+                    self.contexte = "fiche"
+                    self.combat = None
+                    self.donjon = None
+        rpg.sauvegarde_auto(self.equipe)
+
+    # ------------------------------------------------------------------
     def etat(self) -> dict:
         """État complet sérialisé pour le frontend."""
         combat_dict = None
