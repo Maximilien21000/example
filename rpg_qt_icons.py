@@ -77,6 +77,7 @@ FONDS = {
     "Artisan": "#5a5a5a",
     "Gobelin": "#4a7a3a", "Loup géant": "#6b6b6c", "Squelette": "#3a3a3a",
     "Orc": "#3d5a2a", "Troll": "#6b4a2a", "Dragonnet": "#a03020",
+    "Dragon": "#7a1a10",
 }
 
 
@@ -200,11 +201,43 @@ def _dragon(g: IconPainter):
     g.polygon([(32, 53), (29, 60), (35, 60)], "#f1c40f")
 
 
+def _dragon(g: IconPainter):
+    """Dragonnet : tête de dragon avec cornes et flamme."""
+    g.fond(FONDS["Dragonnet"])
+    g.polygon([(18, 20), (10, 2), (26, 16)], "#f1c40f")
+    g.polygon([(46, 20), (54, 2), (38, 16)], "#f1c40f")
+    g.ellipse(14, 14, 50, 48, "#c04030")
+    g.ellipse(22, 36, 42, 56, "#a03020")
+    g.ellipse(20, 24, 30, 32, "#f1c40f")
+    g.ellipse(34, 24, 44, 32, "#f1c40f")
+    g.ligne(25, 24, 25, 32, "#1a1a1a", 2)
+    g.ligne(39, 24, 39, 32, "#1a1a1a", 2)
+    g.polygon([(32, 50), (25, 62), (32, 57), (39, 62)], "#f39c12")
+    g.polygon([(32, 53), (29, 60), (35, 60)], "#f1c40f")
+
+
+def _dragon_adulte(g: IconPainter):
+    """Dragon : tête plus imposante avec ailes stylisées."""
+    g.fond(FONDS["Dragon"])
+    g.polygon([(32, 30), (4, 12), (10, 34), (2, 40), (20, 44)], "#5a1008")
+    g.polygon([(32, 30), (60, 12), (54, 34), (62, 40), (44, 44)], "#5a1008")
+    g.polygon([(20, 20), (12, 2), (28, 16)], "#f1c40f")
+    g.polygon([(44, 20), (52, 2), (36, 16)], "#f1c40f")
+    g.ellipse(16, 14, 48, 46, "#a03020")
+    g.ellipse(22, 34, 42, 54, "#7a1a10")
+    g.ellipse(20, 22, 30, 30, "#f1c40f")
+    g.ellipse(34, 22, 44, 30, "#f1c40f")
+    g.ligne(25, 22, 25, 30, "#1a1a1a", 2)
+    g.ligne(39, 22, 39, 30, "#1a1a1a", 2)
+    g.polygon([(32, 48), (25, 62), (32, 56), (39, 62)], "#f39c12")
+    g.polygon([(32, 51), (29, 59), (35, 59)], "#f1c40f")
+
+
 ICONNES = {
     "Guerrier": _guerrier, "Voyou": _voyou, "Prêtre": _pretre, "Mage": _mage,
     "Chaman": _chaman, "Marchand": _marchand, "Artisan": _artisan,
     "Gobelin": _gobelin, "Loup géant": _loup, "Squelette": _squelette,
-    "Orc": _orc, "Troll": _troll, "Dragonnet": _dragon,
+    "Orc": _orc, "Troll": _troll, "Dragonnet": _dragon, "Dragon": _dragon_adulte,
 }
 
 

@@ -97,6 +97,39 @@ class Arme:
 
 
 @dataclass
+class Equipement:
+    """Un objet equipmentnable : arme ou armure trouvée dans un donjon."""
+    nom: str
+    type: str  # "arme" ou "armure"
+    degats: str = ""      # pour les armes : ex "1D8+1"
+    protection: int = 0   # pour les armures
+    bonus_comp: int = 0   # bonus de compétence pour les armes
+
+    def en_arme(self) -> "Arme":
+        return Arme(nom=self.nom, degats=self.degats or "1D4",
+                    toucher=self.bonus_comp)
+
+
+# Équipements trouvables dans les coffres de donjon
+ARMES_TREASURE = [
+    Equipement("Epée large", "arme", "1D10", bonus_comp=5),
+    Equipement("Hache de guerre", "arme", "1D10+1"),
+    Equipement("Dague empoisonnée", "arme", "1D4+3", bonus_comp=10),
+    Equipement("Masse du tonnerre", "arme", "1D12"),
+    Equipement("Arc long", "arme", "1D8+2"),
+    Equipement("Lance de dragon", "arme", "1D10+2", bonus_comp=5),
+]
+
+ARMURES_TREASURE = [
+    Equipement("Cotte de mailles", "armure", protection=4),
+    Equipement("Armure de plates", "armure", protection=6),
+    Equipement("Bouclier massif", "armure", protection=3),
+    Equipement("Cape d'ombres", "armure", protection=2),
+    Equipement("Armure draconique", "armure", protection=8),
+]
+
+
+@dataclass
 class Sortilege:
     """Un sortilège RuneQuest."""
     nom: str
@@ -145,6 +178,10 @@ class Personnage:
     niveau: int = 1
     ameliorations_en_attente: int = 0
     xp_valeur: int = 50  # XP rapportés quand ce personnage est vaincu
+    # Équipement trouvé en donjon
+    inventaire: List[Equipement] = field(default_factory=list)
+    arme_eq_nom: str = ""    # nom de l'arme équipée (sinon première arme de base)
+    armure_eq_nom: str = ""  # nom de l'armure équipée
 
     def __post_init__(self):
         if not self.armes:
@@ -163,7 +200,7 @@ class Personnage:
     def prend_degats(self, degats: int) -> bool:
         """Applique des dégâts après armure. Retourne True si mise à terre."""
         # L'armure absorbe la moitié des dégâts (arrondi inf)
-        absorption = min(self.armure, degats // 2)
+        absorption = min(self.protection_totale(), degats // 2)
         restants = degats - absorption
         self.PV -= restants
         if self.PV <= 0:
@@ -182,6 +219,49 @@ class Personnage:
     def competance_arme(self, arme: Arme) -> int:
         """Valeur de compétence pour une arme (défaut 50%)."""
         return self.competences.get(arme.nom, 50)
+
+    # ------------------------------------------------------------------
+    # ÉQUIPEMENT
+    # ------------------------------------------------------------------
+    def arme_active(self) -> Arme:
+        """Arme équipée : celle choisie, sinon la première arme de base."""
+        if self.arme_eq_nom:
+            for a in self.armes:
+                if a.nom == self.arme_eq_nom:
+                    return a
+            for eq in self.inventaire:
+                if eq.type == "arme" and eq.nom == self.arme_eq_nom:
+                    return eq.en_arme()
+        return self.armes[0] if self.armes else Arme("Poings", "1D4")
+
+    def protection_totale(self) -> int:
+        """Protection de base + bonus de l'armure équipée."""
+        bonus = 0
+        for eq in self.inventaire:
+            if eq.type == "armure" and eq.nom == self.armure_eq_nom:
+                bonus = eq.protection
+        return self.armure + bonus
+
+    def equiper(self, nom_obj: str) -> str:
+        """Équipe un objet de l'inventaire. Retourne un message."""
+        for eq in self.inventaire:
+            if eq.nom != nom_obj:
+                continue
+            if eq.type == "arme":
+                self.arme_eq_nom = eq.nom
+                if all(a.nom != eq.nom for a in self.armes):
+                    self.armes.append(eq.en_arme())
+                if eq.nom not in self.competences:
+                    self.competences[eq.nom] = 50
+                return f"{self.nom} équipe {eq.nom} ({eq.degats})."
+            self.armure_eq_nom = eq.nom
+            return (f"{self.nom} équipe {eq.nom} "
+                    f"(protection totale : {self.protection_totale()}).")
+        return f"Objet introuvable : {nom_obj}"
+
+    def ajouter_equipement(self, eq: Equipement):
+        """Ajoute un objet trouvé à l'inventaire."""
+        self.inventaire.append(eq)
 
     # ------------------------------------------------------------------
     # AVANCEMENT (règles BRP / RuneQuest)
@@ -246,9 +326,11 @@ class Personnage:
         data = dict(data)
         armes = [Arme(**a) for a in data.pop("armes", [])]
         sortileges = [Sortilege(**s) for s in data.pop("sortileges", [])]
+        inventaire = [Equipement(**e) for e in data.pop("inventaire", [])]
         p = cls(**data)
         p.armes = armes
         p.sortileges = sortileges
+        p.inventaire = inventaire
         return p
 
 
@@ -338,26 +420,42 @@ BESTIAIRE = {
         "classe": Classes.MAGE, "carac": (14, 14, 14, 14, 14, 16, 10),
         "pv": 15, "armure": 4, "arme": ("Griffes", "1D8+1"), "comp": 65, "xp": 110,
     },
+    "Dragon": {
+        "classe": Classes.MAGE, "carac": (18, 18, 18, 16, 16, 18, 12),
+        "pv": 30, "armure": 8, "arme": ("Morsures de dragon", "2D6+2"), "comp": 75, "xp": 200,
+    },
 }
 
-BOSS_DONJON = ("Troll", "Dragonnet")
+# Progression des monstres dans les donjons selon la profondeur des salles
+ZONES_MONSTRES = [
+    (0.0, ["Gobelin", "Loup géant"]),          # début du donjon
+    (0.4, ["Squelette", "Orc"]),               # milieu
+    (0.7, ["Troll", "Dragonnet"]),             # fin
+]
 
 
-def creer_monstre(type_nom: str) -> Personnage:
-    """Crée un monstre du bestiaire avec des statistiques fixes."""
+def creer_monstre(type_nom: str, niveau_hero: int = 1) -> Personnage:
+    """Crée un monstre du bestiaire, adapté au niveau de l'équipe.
+
+    Plus l'équipe est haut niveau, plus les monstres ont de PV, de
+    compétences, de protection, de dégâts et rapportent d'XP."""
     cfg = BESTIAIRE[type_nom]
+    bonus = max(0, niveau_hero - 1)
     p = Personnage(nom=type_nom, classe=cfg["classe"])
     p.FOR, p.CON, p.SIZ, p.DEX, p.INT, p.POW, p.CHA = cfg["carac"]
-    p.PV_max = p.PV = cfg["pv"]
-    p.MP_max = p.MP = max(0, p.POW // 5)
-    p.armure = cfg["armure"]
+    p.PV_max = p.PV = cfg["pv"] + 2 * bonus
+    p.MP_max = p.MP = max(0, p.POW // 5) + bonus // 2
+    p.armure = cfg["armure"] + bonus // 2
     nom_arme, degats = cfg["arme"]
+    if bonus >= 2:
+        degats = f"{degats}+{bonus // 2}"  # dégâts accrus avec le niveau
     p.armes = [Arme(nom=nom_arme, degats=degats)]
-    comp = cfg["comp"]
+    comp = cfg["comp"] + 2 * bonus
     p.competences = {nom_arme: comp, "Esquive": max(40, comp - 10)}
-    p.xp_valeur = cfg["xp"]
+    p.xp_valeur = int(cfg["xp"] * (1 + 0.25 * bonus))
     if cfg["classe"] in (Classes.MAGE, Classes.PRETRE, Classes.CHAMAN):
-        p.sortileges = [Sortilege(nom="Trait de feu", cout_pow=1, degats="1D6+2")]
+        p.sortileges = [Sortilege(nom="Trait de feu", cout_pow=1,
+                                  degats=f"1D6+{2 + bonus // 2}")]
     return p
 
 
@@ -389,21 +487,34 @@ class Donjon:
         self._generer(niveau_hero)
 
     def _generer(self, niveau: int):
-        types = list(BESTIAIRE.keys())
-        for _ in range(self.profondeur - 1):
+        n = self.profondeur
+        for i in range(n - 1):
             roll = random.random()
+            ratio = i / max(1, n - 1)
             if roll < 0.6:
+                # Les monstres s'adaptent à la profondeur DU DONJON
+                zone = ZONES_MONSTRES[0][1]
+                for seuil, types in ZONES_MONSTRES:
+                    if ratio >= seuil:
+                        zone = types
                 nb = random.randint(1, min(3, 1 + niveau // 2))
-                monos = [creer_monstre(random.choice(types)) for _ in range(nb)]
+                monos = [creer_monstre(random.choice(zone), niveau)
+                         for _ in range(nb)]
                 noms = ", ".join(m.nom for m in monos)
                 self.salles.append(Salle(TYPE_COMBAT, f"Rencontre : {noms}!", monos))
             elif roll < 0.8:
                 self.salles.append(Salle(TYPE_TREASURE, "Un coffre au trésor !", []))
             else:
                 self.salles.append(Salle(TYPE_PIEGE, "Un piège sur le passage !", []))
-        boss = random.choice(BOSS_DONJON)
+        # Boss final adapté au niveau de l'équipe
+        if niveau >= 5:
+            boss = "Dragon"
+        elif niveau >= 3:
+            boss = random.choice(["Dragonnet", "Troll"])
+        else:
+            boss = "Troll"
         self.salles.append(Salle(TYPE_BOSS, f"{boss} vous attend au fond du donjon!",
-                                 [creer_monstre(boss)]))
+                                 [creer_monstre(boss, niveau)]))
 
     def salle_courante(self) -> Optional[Salle]:
         if self.index < len(self.salles):
@@ -418,21 +529,29 @@ class Donjon:
 
 
 def ouvrir_coffre(hero: Personnage) -> str:
-    """Ouvre un coffre au trésor et accorde une récompense aléatoire."""
+    """Ouvre un coffre au trésor : équipement, XP, soins ou magie."""
     roll = random.random()
-    if roll < 0.35:
+    if roll < 0.40:
+        # Trouve un équipement à équiper depuis la fiche du personnage
+        if random.random() < 0.5:
+            eq = random.choice(ARMES_TREASURE)
+        else:
+            eq = random.choice(ARMURES_TREASURE)
+        hero.ajouter_equipement(eq)
+        detail = (f"({eq.degats})" if eq.type == "arme"
+                  else f"(+{eq.protection} protection)")
+        return (f"Coffre : vous trouvez {eq.nom} {detail}! "
+                f"Équipez-le depuis la fiche de {hero.nom}.")
+    elif roll < 0.65:
         gain = random.randint(25, 75)
         niveaux = hero.gagner_xp(gain)
         msg = f"Coffre : {gain} XP trouvés! ({hero.xp}/{hero.seuil_niveau()})"
         if niveaux:
             msg += f" ★ NIVEAU {hero.niveau}! Choisissez une compétence à améliorer. ★"
         return msg
-    elif roll < 0.65:
+    elif roll < 0.85:
         hero.guerir(hero.PV_max)
         return "Coffre : potion de soins! PV restaurés au maximum."
-    elif roll < 0.85:
-        hero.armure += 1
-        return f"Coffre : plaque d'armure! Protection portée à {hero.armure}."
     else:
         hero.recupere_magie(hero.MP_max)
         return "Coffre : élixir de magie! Points de magie restaurés."
@@ -557,7 +676,7 @@ class Combat:
                  arme: Optional[Arme] = None) -> str:
         """Résout une attaque au corps à corps avec esquive et avancement."""
         if arme is None:
-            arme = attaquant.armes[0] if attaquant.armes else Arme("Poings", "1D4")
+            arme = attaquant.arme_active()
         if arme.nom not in attaquant.competences:
             attaquant.competences[arme.nom] = 50
         comp = attaquant.competance_arme(arme)
@@ -653,8 +772,11 @@ def afficher_personnage(p: Personnage):
     print(f"{'='*50}")
     print(f"FOR:{p.FOR}  CON:{p.CON}  SIZ:{p.SIZ}  DEX:{p.DEX}")
     print(f"INT:{p.INT}  POW:{p.POW}  CHA:{p.CHA}")
-    print(f"PV: {p.PV}/{p.PV_max}   MP: {p.MP}/{p.MP_max}   Armure: {p.armure}")
+    print(f"PV: {p.PV}/{p.PV_max}   MP: {p.MP}/{p.MP_max}   Protection: {p.protection_totale()}")
     print(f"XP: {p.xp}/{p.seuil_niveau()} (prochain niveau)")
+    print(f"Arme équipée : {p.arme_active().nom} ({p.arme_active().degats})")
+    if p.armure_eq_nom:
+        print(f"Armure équipée : {p.armure_eq_nom}")
     print("\nCompétences:")
     for nom, val in sorted(p.competences.items()):
         print(f"  {nom}: {val}%")
@@ -665,6 +787,12 @@ def afficher_personnage(p: Personnage):
         print("\nSortilèges:")
         for s in p.sortileges:
             print(f"  {s.nom} (MP: {s.cout_pow})")
+    if p.inventaire:
+        print("\nInventaire (équipement trouvé) :")
+        for eq in p.inventaire:
+            detail = eq.degats if eq.type == "arme" else f"+{eq.protection} protection"
+            marque = " [ÉQUIPÉ]" if eq.nom in (p.arme_eq_nom, p.armure_eq_nom) else ""
+            print(f"  {eq.nom} ({eq.type}, {detail}){marque}")
     print()
 
 
@@ -778,6 +906,27 @@ def choisir_ameliorations_interactif(hero: Personnage):
             print(f"{nom_choisi} : {avant}% → {apres}%")
 
 
+def gerer_equipement_interactif(equipe: List[Personnage]):
+    """Permet d'équiper les objets trouvés dans les donjons."""
+    for h in equipe:
+        if not h.inventaire:
+            continue
+        print(f"\n--- Équipement de {h.nom} ---")
+        for i, eq in enumerate(h.inventaire, 1):
+            detail = eq.degats if eq.type == "arme" else f"+{eq.protection} protection"
+            marque = " [ÉQUIPÉ]" if eq.nom in (h.arme_eq_nom, h.armure_eq_nom) else ""
+            print(f"  {i}. {eq.nom} ({eq.type}, {detail}){marque}")
+        choix = input(f"Objet à équiper pour {h.nom} (numéro, Entrée pour passer): ")
+        if not choix.strip():
+            continue
+        try:
+            eq = h.inventaire[int(choix) - 1]
+        except (ValueError, IndexError):
+            print("Choix invalide.")
+            continue
+        print(h.equiper(eq.nom))
+
+
 def _premier_vivant(equipe: List[Personnage]) -> Optional[Personnage]:
     vivants = [h for h in equipe if h.PV > 0]
     return vivants[0] if vivants else None
@@ -805,6 +954,7 @@ def explorer_donjon(equipe: List[Personnage]):
             return
         for h in equipe:
             choisir_ameliorations_interactif(h)
+        gerer_equipement_interactif(equipe)
         donjon.avancer()
         if not donjon.termine():
             input("Entrée pour la salle suivante...")
@@ -837,6 +987,7 @@ def main():
 
             for h in equipe:
                 choisir_ameliorations_interactif(h)
+            gerer_equipement_interactif(equipe)
 
             if input("\nSauvegarder? (o/n): ").lower() == "o":
                 sauvegarder({"equipe": [h.to_dict() for h in equipe]})

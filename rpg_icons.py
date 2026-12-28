@@ -24,6 +24,7 @@ FONDS = {
     "Artisan": "#5a5a5a",
     "Gobelin": "#4a7a3a", "Loup géant": "#6b6b6b", "Squelette": "#3a3a3a",
     "Orc": "#3d5a2a", "Troll": "#6b4a2a", "Dragonnet": "#a03020",
+    "Dragon": "#7a1a10",
 }
 
 
@@ -240,11 +241,41 @@ def _dragon(c, x, y, s):
                      fill="#f1c40f")
 
 
+def _dragon_adulte(c, x, y, s):
+    u = s / 64
+    _fond(c, x, y, s, FONDS["Dragon"])
+    # Ailes stylisées
+    c.create_polygon(x + 32*u, y + 30*u, x + 4*u, y + 12*u, x + 10*u, y + 34*u,
+                     x + 2*u, y + 40*u, x + 20*u, y + 44*u, fill="#5a1008")
+    c.create_polygon(x + 32*u, y + 30*u, x + 60*u, y + 12*u, x + 54*u, y + 34*u,
+                     x + 62*u, y + 40*u, x + 44*u, y + 44*u, fill="#5a1008")
+    # Cornes
+    c.create_polygon(x + 20*u, y + 20*u, x + 12*u, y + 2*u, x + 28*u, y + 16*u,
+                     fill="#f1c40f")
+    c.create_polygon(x + 44*u, y + 20*u, x + 52*u, y + 2*u, x + 36*u, y + 16*u,
+                     fill="#f1c40f")
+    # Tête et museau
+    c.create_oval(x + 16*u, y + 14*u, x + 48*u, y + 46*u, fill="#a03020")
+    c.create_oval(x + 22*u, y + 34*u, x + 42*u, y + 54*u, fill="#7a1a10")
+    # Yeux
+    c.create_oval(x + 20*u, y + 22*u, x + 30*u, y + 30*u, fill="#f1c40f")
+    c.create_oval(x + 34*u, y + 22*u, x + 44*u, y + 30*u, fill="#f1c40f")
+    c.create_line(x + 25*u, y + 22*u, x + 25*u, y + 30*u, fill="#1a1a1a",
+                  width=max(1, int(2*u)))
+    c.create_line(x + 39*u, y + 22*u, x + 39*u, y + 30*u, fill="#1a1a1a",
+                  width=max(1, int(2*u)))
+    # Flamme
+    c.create_polygon(x + 32*u, y + 48*u, x + 25*u, y + 62*u, x + 32*u, y + 56*u,
+                     x + 39*u, y + 62*u, fill="#f39c12")
+    c.create_polygon(x + 32*u, y + 51*u, x + 29*u, y + 59*u, x + 35*u, y + 59*u,
+                     fill="#f1c40f")
+
+
 ICONNES = {
     "Guerrier": _guerrier, "Voyou": _voyou, "Prêtre": _pretre, "Mage": _mage,
     "Chaman": _chaman, "Marchand": _marchand, "Artisan": _artisan,
     "Gobelin": _gobelin, "Loup géant": _loup, "Squelette": _squelette,
-    "Orc": _orc, "Troll": _troll, "Dragonnet": _dragon,
+    "Orc": _orc, "Troll": _troll, "Dragonnet": _dragon, "Dragon": _dragon_adulte,
 }
 
 

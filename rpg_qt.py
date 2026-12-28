@@ -54,7 +54,17 @@ QTabWidget::pane {{ border: 1px solid #3a2f4a; }}
 QTabBar::tab {{ background: {COULEURS['panneau']}; padding: 6px 12px; }}
 QTabBar::tab:selected {{ background: #2a3a5a; color: {COULEURS['or']}; }}
 QPlainTextEdit {{ background: {COULEURS['fond']}; border: 1px solid #3a2f4a;
-                  font-family: 'Consolas'; font-size: 9pt; }}
+                  font-family: 'Consolas'; font-size: 9pt; color: {COULEURS['texte']}; }}
+QListWidget, QListView, QTreeView, QTableView, QAbstractItemView {{
+    background: {COULEURS['fond']}; color: {COULEURS['texte']};
+    border: 1px solid #3a2f4a; }}
+QListWidget::item, QListView::item {{ color: {COULEURS['texte']}; padding: 3px; }}
+QListWidget::item:selected, QListView::item:selected {{
+    background: #2a3a5a; color: {COULEURS['or']}; }}
+QComboBox QAbstractItemView {{ background: {COULEURS['panneau']};
+    color: {COULEURS['texte']}; selection-background-color: #2a3a5a; }}
+QToolTip {{ background: {COULEURS['panneau']}; color: {COULEURS['texte']};
+    border: 1px solid #3a2f4a; }}
 QLabel#titre {{ font-size: 20pt; font-weight: bold; color: {COULEURS['accent']}; }}
 QLabel#header {{ font-size: 12pt; font-weight: bold; color: {COULEURS['or']}; }}
 """
@@ -376,7 +386,12 @@ class MainWindow(QMainWindow):
             f"FOR:{p.FOR} CON:{p.CON} SIZ:{p.SIZ} DEX:{p.DEX} "
             f"INT:{p.INT} POW:{p.POW} CHA:{p.CHA}"))
         infos.addWidget(QLabel(
-            f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}   Armure : {p.armure}"))
+            f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}"))
+        lbl_eq = QLabel(
+            f"Arme : {p.arme_active().nom} ({p.arme_active().degats})   "
+            f"Protection : {p.protection_totale()}")
+        lbl_eq.setObjectName("header")
+        infos.addWidget(lbl_eq)
         haut.addLayout(infos)
         lay.addLayout(haut)
         liste = QListWidget()
@@ -388,7 +403,35 @@ class MainWindow(QMainWindow):
         if p.sortileges:
             sorts = ", ".join(f"{s.nom} (MP {s.cout_pow})" for s in p.sortileges)
             lay.addWidget(QLabel(f"Sortilèges : {sorts}"))
+        # Inventaire d'équipement
+        if p.inventaire:
+            lbl_inv = QLabel("Inventaire :")
+            lbl_inv.setObjectName("header")
+            lay.addWidget(lbl_inv)
+            liste_eq = QListWidget()
+            for eq in p.inventaire:
+                detail = eq.degats if eq.type == "arme" else f"+{eq.protection} prot."
+                marque = " [ÉQUIPÉ]" if (eq.nom in (p.arme_eq_nom, p.armure_eq_nom)) else ""
+                liste_eq.addItem(QListWidgetItem(f"{eq.nom} ({eq.type}, {detail}){marque}"))
+            lay.addWidget(liste_eq)
+            b_eq = QPushButton("Équiper l'objet sélectionné")
+            b_eq.clicked.connect(
+                lambda: self._equiper_objet(p, liste_eq))
+            lay.addWidget(b_eq)
         return w
+
+    def _equiper_objet(self, p: Personnage, liste_eq: QListWidget):
+        item = liste_eq.currentItem()
+        if item is None:
+            QMessageBox.information(self, "Équipement", "Sélectionnez un objet.")
+            return
+        # Retrouve l'objet par son nom (avant la parenthèse)
+        nom_obj = item.text().split(" (")[0]
+        self._log_equipement(p.equiper(nom_obj))
+        self._montrer_fiche()
+
+    def _log_equipement(self, message: str):
+        QMessageBox.information(self, "Équipement", message)
 
     # ------------------------------------------------------------------
     # COMBAT RAPIDE

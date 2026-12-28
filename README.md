@@ -52,14 +52,34 @@ Interface sombre avec widgets Qt, **carte de bataille** (arène en pavés, héro
 
 ## Bestiaire
 
-6 types de monstres avec statistiques fixes et récompenses d'XP variables :
-Gobelin, Loup géant, Squelette, Orc, Troll, Dragonnet (lanceur de sorts).
+7 types de monstres avec statistiques de base et récompenses d'XP variables :
+Gobelin, Loup géant, Squelette, Orc, Troll, Dragonnet, **Dragon**.
+
+**Les monstres s'adaptent au niveau de votre équipe** : PV, compétences,
+protection, dégâts et XP augmentent avec le niveau des héros.
+
+**Progression dans les donjons** : les salles suivent une courbe de difficulty —
+début : Gobelins et Loups géants ; milieu : Squelettes et Orcs ; fin : Trolls et
+Dragonnets. Le **boss final** est un Troll (niveau 1-2), un Dragonnet ou Troll
+(niveau 3-4), ou un **Dragon** (niveau 5+).
+
+## Équipement
+
+Les coffres de donjon peuvent contenir des **armes et armures** à équiper :
+- Epée large, Hache de guerre, Dague empoisonnée, Masse du tonnerre, Arc long,
+  Lance de dragon
+- Cotte de mailles, Armure de plates, Bouclier massif, Cape d'ombres,
+  Armure draconique
+- Équipez les objets depuis la **fiche du personnage** (onglet avec inventaire
+  et bouton « Équiper » en Qt ; menu dédié en version texte)
+- L'arme équipée est utilisée au combat ; l'armure équipée augmente la
+  protection totale. L'équipement est sauvegardé avec le personnage.
 
 ## Donjons
 
 Explorez des donjons générés aléatoirement (5 salles) :
 - Salles de **combat** contre 1 à 3 monstres du bestiaire
-- Salles **trésor** : XP, potion de soins, armure ou élixir de magie
+- Salles **trésor** : équipement à équiper, XP, potion de soins, ou élixir de magie
 - Salles **piège** : jet d'Esquive pour les désamorcer (échec = 1D6 dégâts)
 - **Boss final** : Troll ou Dragonnet
 - Mort = fin de l'aventure ; fuir = abandon du donjon
