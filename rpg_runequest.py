@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+RPG RuneQuest — Tour par tour
+Un jeu de rôle au tour par tour inspiré des règles de RuneQuest (Chaosium).
+"""
+
+import random
+import json
+import os
+from dataclasses import dataclass, field, asdict
+from typing import List, Optional, Dict, Any
+
+
+# ============================================================================
+# CLASSES ET COMPÉTENCES RUNEQUEST
+# ============================================================================
+
+class Classes:
+    """Classes de personnages RuneQuest."""
+    GUERRIER = "Guerrier"
+    VOYOU = "Voyou"
+    PRETRE = "Prêtre"
+    MAGE = "Mage"
+    CHAMAN = "Chaman"
+    MARCHAND = "Marchand"
+    ARTISAN = "Artisan"
+
+
+# Modificateurs de caractéristiques par classe (ajoutés à 3D6)
+MODIFICATEURS_CLASSE = {
+    Classes.GUERRIER: {"FOR": 3, "CON": 2, "SIZ": 0, "DEX": 1, "INT": -1, "POW": 0, "CHA": -1},
+    Classes.VOYOU: {"FOR": 0, "CON": 0, "SIZ": 0, "DEX": 3, "INT": 1, "POW": -1, "CHA": 1},
+    Classes.PRETRE: {"FOR": -1, "CON": 0, "SIZ": 0, "DEX": 0, "INT": 2, "POW": 3, "CHA": 2},
+    Classes.MAGE: {"FOR": -2, "CON": -1, "SIZ": 0, "DEX": 0, "INT": 3, "POW": 3, "CHA": 0},
+    Classes.CHAMAN: {"FOR": -1, "CON": 0, "SIZ": 0, "DEX": 1, "INT": 2, "POW": 3, "CHA": 1},
+    Classes.MARCHAND: {"FOR": -1, "CON": 0, "SIZ": 0, "DEX": 1, "INT": 2, "POW": 0, "CHA": 3},
+    Classes.ARTISAN: {"FOR": 1, "CON": 1, "SIZ": 0, "DEX": 2, "INT": 1, "POW": 0, "CHA": 0},
+}
+
+# Compétences de départ par classe
+COMPETENCES_CLASSE = {
+    Classes.GUERRIER: [
+        ("Lance", 65), ("Epée", 60), ("Esquive", 60),
+        ("Equitation", 40), ("Survie", 25), ("Tir à l'arc", 45),
+    ],
+    Classes.VOYOU: [
+        ("Dague", 70), ("Esquive", 70), ("Fanfaronnerie", 55),
+        ("Pistage", 50), ("Vol", 40), ("Salto arrière", 65),
+    ],
+    Classes.PRETRE: [
+        ("Soins", 75), ("Prier", 80), ("Esquive", 45),
+        ("Masse", 55), ("Survie", 40),
+    ],
+    Classes.MAGE: [
+        ("Bâton", 55), ("Esquive", 40), ("Sortilèges", 70),
+        ("Pistage", 35), ("Survie", 30),
+    ],
+    Classes.CHAMAN: [
+        ("Chants", 75), ("Esquive", 50), ("Pistage", 55),
+        ("Survie", 60), ("Javelot", 60),
+    ],
+    Classes.MARCHAND: [
+        ("Négociation", 80), ("Fanfaronnerie", 60), ("Esquive", 45),
+        ("Dague", 50), ("Pistage", 30),
+    ],
+    Classes.ARTISAN: [
+        ("Forger", 70), ("Esquive", 50), ("Marteau", 65),
+        ("Equitation", 35), ("Survie", 30),
+    ],
+}
+
+
+# ============================================================================
+# ÉLÉMENTS DE JEU
+# ============================================================================
+
+@dataclass
+class Arme:
+    """Une arme avec ses caractéristiques RuneQuest."""
+    nom: str
+    degats: str  # ex: "1D8+1"
+    main: str = "1"  # "1" ou "2"
+    toucher: int = 0  # modificateur au jet d'attaque
+
+    def degats_aleatoires(self) -> int:
+        """Lance les dés de dégâts."""
+        total = 0
+        parties = self.degats.replace(" ", "").split("+")
+        for partie in parties:
+            if "D" in partie:
+                nombre, faces = partie.split("D")
+                total += sum(random.randint(1, int(faces)) for _ in range(int(nombre)))
+            elif partie:
+                total += int(partie)
+        return total
+
+
+@dataclass
+class Sortilege:
+    """Un sortilège RuneQuest."""
+    nom: str
+    cout_pow: int
+    degats: Optional[str] = None  # ex: "1D6" ou None pour sorts utilitaires
+    portee: str = "Contact"
+
+    def lance(self) -> tuple[bool, int]:
+        """Lance le sort. Retourne (succès, dégâts ou 0)."""
+        if self.degats:
+            return True, Arme(nom=self.nom, degats=self.degats).degats_aleatoires()
+        return True, 0
+
+
+@dataclass
+class Personnage:
+    """Un personnage RuneQuest."""
+    nom: str
+    classe: str
+    age: int = 25
+    genre: str = "M"
+    # Caractéristiques (3D6 + modificateurs de classe)
+    FOR: int = 10
+    CON: int = 10
+    SIZ: int = 10
+    DEX: int = 10
+    INT: int = 10
+    POW: int = 10
+    CHA: int = 10
+    # Valeurs dérivées
+    PV: int = 10
+    PV_max: int = 10
+    MP: int = 10  # Points de magie
+    MP_max: int = 10
+    # Compétences : dict nom -> valeur %
+    competences: Dict[str, int] = field(default_factory=dict)
+    # Équipement
+    armes: List[Arme] = field(default_factory=list)
+    armure: int = 0  # Points de protection
+    sortileges: List[Sortilege] = field(default_factory=list)
+    # État
+    au_sol: bool = False
+
+    def __post_init__(self):
+        if not self.armes:
+            self.armes.append(Arme(nom="Epée", degats="1D8+1"))
+        if not self.competences:
+            self.competences = {"Esquive": 50, "Epée": 50}
+
+    def jet(self, valeur: int, modificateur: int = 0) -> tuple[bool, int]:
+        """Lance un D100 contre une valeur cible. Critique si 01 ou 00 avec ≥ valeur."""
+        d100 = random.randint(1, 100)
+        cible = valeur + modificateur
+        reussi = d100 <= cible
+        critique = d100 <= 5 or (d100 >= 96 and cible >= 95)
+        return reussi or critique, d100
+
+    def prend_degats(self, degats: int) -> bool:
+        """Applique des dégâts après armure. Retourne True si mise à terre."""
+        # L'armure absorbe la moitié des dégâts (arrondi inf)
+        absorption = min(self.armure, degats // 2)
+        restants = degats - absorption
+        self.PV -= restants
+        if self.PV <= 0:
+            self.au_sol = True
+            return True
+        return False
+
+    def guerir(self, montant: int):
+        self.PV = min(self.PV_max, self.PV + montant)
+        if self.PV > 0:
+            self.au_sol = False
+
+    def recupere_magie(self, montant: int):
+        self.MP = min(self.MP_max, self.MP + montant)
+
+    def competance_arme(self, arme: Arme) -> int:
+        """Valeur de compétence pour une arme (défaut 50%)."""
+        return self.competences.get(arme.nom, 50)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Personnage":
+        data = dict(data)
+        armes = [Arme(**a) for a in data.pop("armes", [])]
+        sortileges = [Sortilege(**s) for s in data.pop("sortileges", [])]
+        p = cls(**data)
+        p.armes = armes
+        p.sortileges = sortileges
+        return p
+
+
+# ============================================================================
+# CRÉATION DE PERSONNAGE
+# ============================================================================
+
+def _jet_carac(mod: int) -> int:
+    return sum(random.randint(1, 6) for _ in range(3)) + mod
+
+
+def creer_personnage(nom: str, classe: str) -> Personnage:
+    """Crée un nouveau personnage avec les règles RuneQuest."""
+    if classe not in MODIFICATEURS_CLASSE:
+        raise ValueError(f"Classe inconnue: {classe}")
+
+    mods = MODIFICATEURS_CLASSE[classe]
+
+    p = Personnage(nom=nom, classe=classe)
+    p.FOR = _jet_carac(mods["FOR"])
+    p.CON = _jet_carac(mods["CON"])
+    p.SIZ = _jet_carac(mods["SIZ"])
+    p.DEX = _jet_carac(mods["DEX"])
+    p.INT = _jet_carac(mods["INT"])
+    p.POW = _jet_carac(mods["POW"])
+    p.CHA = _jet_carac(mods["CHA"])
+
+    # Valeurs dérivées RuneQuest
+    p.PV_max = max(1, (p.CON + p.SIZ) // 2)
+    p.PV = p.PV_max
+    p.MP_max = max(0, p.POW // 5)
+    p.MP = p.MP_max
+
+    # Compétences de classe
+    p.competences = {}
+    for nom_comp, val in COMPETENCES_CLASSE[classe]:
+        p.competences[nom_comp] = val
+
+    # Équipement de base selon la classe
+    if classe == Classes.GUERRIER:
+        p.armes = [Arme(nom="Epée", degats="1D8+1"), Arme(nom="Lance", degats="1D6+1", main="2")]
+        p.armure = 4
+    elif classe == Classes.VOYOU:
+        p.armes = [Arme(nom="Dague", degats="1D4+1")]
+        p.armure = 2
+    elif classe in (Classes.MAGE, Classes.PRETRE, Classes.CHAMAN):
+        p.armes = [Arme(nom="Bâton", degats="1D6")]
+        p.armure = 0
+        p.sortileges = [
+            Sortilege(nom="Trait de magie", cout_pow=1, degats="1D6"),
+            Sortilege(nom="Soins", cout_pow=2),
+        ]
+    else:
+        p.armes = [Arme(nom="Epée", degats="1D8")]
+        p.armure = 2
+
+    return p
+
+
+# ============================================================================
+# SYSTÈME DE COMBAT AU TOUR PAR TOUR
+# ============================================================================
+
+class Combat:
+    """Gère un combat au tour par tour avec initiative DEX."""
+
+    def __init__(self, heroes: List[Personnage], ennemis: List[Personnage]):
+        self.heroes = heroes
+        self.ennemis = ennemis
+        self.tour = 0
+
+    def _vivants(self, liste: List[Personnage]) -> List[Personnage]:
+        return [p for p in liste if p.PV > 0]
+
+    def ordre_initiative(self) -> List[Personnage]:
+        """Ordre de jeu : DEX + 1D6, du plus rapide au plus lent."""
+        tous = self._vivants(self.heroes) + self._vivants(self.ennemis)
+        initiatives = [(p.DEX + random.randint(1, 6), p) for p in tous]
+        initiatives.sort(key=lambda x: x[0], reverse=True)
+        return [p for _, p in initiatives]
+
+    def attaquer(self, attaquant: Personnage, defenseur: Personnage) -> str:
+        """Résout une attaque au corps à corps avec esquive."""
+        arme = attaquant.armes[0] if attaquant.armes else Arme("Poings", "1D4")
+        comp = attaquant.competance_arme(arme)
+        reussi, d100 = attaquant.jet(comp, arme.toucher)
+
+        if not reussi:
+            return f"{attaquant.nom} rate son attaque à l'{arme.nom} (D100={d100}, cible={comp})"
+
+        # Le défenseur peut esquiver
+        comp_esquive = defenseur.competences.get("Esquive", 25)
+        esquive, d100_def = defenseur.jet(comp_esquive, defenseur.DEX - 10)
+        if esquive:
+            return (f"{attaquant.nom} touche {defenseur.nom} mais esquive! "
+                    f"(attaque D100={d100}, esquive D100={d100_def}/{comp_esquive})")
+
+        degats = arme.degats_aleatoires()
+        au_sol = defenseur.prend_degats(degats)
+        msg = f"{attaquant.nom} blesse {defenseur.nom} avec {arme.nom}: {degats} dégâts (PV: {defenseur.PV})"
+        if au_sol:
+            msg += f" — {defenseur.nom} EST À TERRE!"
+        return msg
+
+    def lancer_sort(self, lanceur: Personnage, cible: Personnage, sort: Sortilege) -> str:
+        """Lance un sortilège aux dépens de points de magie."""
+        if lanceur.MP < sort.cout_pow:
+            return f"{lanceur.nom} n'a pas assez de MP pour {sort.nom}"
+
+        # Jet de POW contre difficulté du sort (base 50 + modificateur)
+        reussi, d100 = lanceur.jet(50 + lanceur.INT - 10)
+        if not reussi:
+            lanceur.MP -= sort.cout_pow // 2  # Échec à mi-côt
+            return f"{lanceur.nom} rate {sort.nom} (D100={d100})! MP perdu: {sort.cout_pow // 2}"
+
+        lanceur.MP -= sort.cout_pow
+        succes, degats = sort.lance()
+        if degats > 0:
+            au_sol = cible.prend_degats(degats)
+            msg = f"{lanceur.nom} lance {sort.nom} sur {cible.nom}: {degats} dégâts (PV: {cible.PV})"
+            if au_sol:
+                msg += f" — {cible.nom} EST À TERRE!"
+            return msg
+        else:
+            cible.guerir(2 * lanceur.INT // 10 + 1)
+            return f"{lanceur.nom} lance {sort.nom} sur {cible.nom}: soins! (PV: {cible.PV})"
+
+    def tour_combat(self) -> List[str]:
+        """Joue un tour de combat complet avec IA simple."""
+        self.tour += 1
+        messages = [f"\n=== TOUR {self.tour} ==="]
+
+        for acteur in self.ordre_initiative():
+            if acteur.PV <= 0:
+                continue
+
+            if acteur in self.heroes:
+                cibles = self._vivants(self.ennemis)
+            else:
+                cibles = self._vivants(self.heroes)
+
+            if not cibles:
+                continue
+            cible = cibles[0]
+
+            # Les lanceurs de sorts utilisent leurs sorts si possible
+            sorts_offensifs = [s for s in acteur.sortileges if s.degats]
+            if sorts_offensifs and acteur.MP >= sorts_offensifs[0].cout_pow:
+                messages.append(self.lancer_sort(acteur, cible, sorts_offensifs[0]))
+            else:
+                messages.append(self.attaquer(acteur, cible))
+
+        return messages
+
+    def est_fini(self) -> bool:
+        return not self._vivants(self.heroes) or not self._vivants(self.ennemis)
+
+    def resultat(self) -> str:
+        if self._vivants(self.heroes):
+            return "Victoire des héros!"
+        return "Défaite des héros..."
+
+
+# ============================================================================
+# SAUVEGARDE / CHARGEMENT
+# ============================================================================
+
+def sauvegarder(partie: Dict[str, Any], filename: str = "sauvegarde_rpg.json"):
+    with open(filename, "w", encoding="utf-8") as f:
+        json.dump(partie, f, ensure_ascii=False, indent=2)
+    print(f"Partie sauvegardée dans {filename}")
+
+
+def charger(filename: str = "sauvegarde_rpg.json") -> Optional[Dict[str, Any]]:
+    if not os.path.exists(filename):
+        print(f"Aucune sauvegarde: {filename}")
+        return None
+    with open(filename, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ============================================================================
+# INTERFACE TEXTE
+# ============================================================================
+
+def afficher_personnage(p: Personnage):
+    print(f"\n{'='*50}")
+    print(f"  {p.nom} — {p.classe} ({p.genre}, {p.age} ans)")
+    print(f"{'='*50}")
+    print(f"FOR:{p.FOR}  CON:{p.CON}  SIZ:{p.SIZ}  DEX:{p.DEX}")
+    print(f"INT:{p.INT}  POW:{p.POW}  CHA:{p.CHA}")
+    print(f"PV: {p.PV}/{p.PV_max}   MP: {p.MP}/{p.MP_max}   Armure: {p.armure}")
+    print("\nCompétences:")
+    for nom, val in sorted(p.competences.items()):
+        print(f"  {nom}: {val}%")
+    print("\nArmes:")
+    for arme in p.armes:
+        print(f"  {arme.nom} ({arme.degats}) — comp: {p.competance_arme(arme)}%")
+    if p.sortileges:
+        print("\nSortilèges:")
+        for s in p.sortileges:
+            print(f"  {s.nom} (MP: {s.cout_pow})")
+    print()
+
+
+def menu_creation() -> Personnage:
+    print("\n--- Création de personnage ---")
+    nom = input("Nom: ") or "Aventurier"
+    print("\nClasses disponibles:")
+    classes = list(MODIFICATEURS_CLASSE.keys())
+    for i, c in enumerate(classes, 1):
+        print(f"  {i}. {c}")
+    choix = input("Classe (numéro): ")
+    try:
+        classe = classes[int(choix) - 1]
+    except (ValueError, IndexError):
+        classe = Classes.GUERRIER
+    return creer_personnage(nom, classe)
+
+
+def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage]):
+    combat = Combat(heroes, ennemis)
+    print("\n" + "!"*50)
+    print("  COMBAT!")
+    print("!"*50)
+
+    while not combat.est_fini():
+        for msg in combat.tour_combat():
+            print(msg)
+        print("\n--- Héros ---")
+        for h in heroes:
+            etat = " [À TERRE]" if h.PV <= 0 else ""
+            print(f"  {h.nom}: {h.PV}/{h.PV_max} PV{etat}")
+        print("--- Ennemis ---")
+        for e in ennemis:
+            etat = " [À TERRE]" if e.PV <= 0 else ""
+            print(f"  {e.nom}: {e.PV}/{e.PV_max} PV{etat}")
+        if not combat.est_fini():
+            input("\nEntrée pour le tour suivant...")
+
+    print("\n" + "="*50)
+    print(f"  {combat.resultat()}")
+    print("="*50)
+
+
+def main():
+    print("Bienvenue dans le RPG RuneQuest!")
+
+    while True:
+        print("\n1. Nouvelle partie")
+        print("2. Charger une partie")
+        print("3. Quitter")
+        choix = input("Choix: ")
+
+        if choix == "1":
+            hero = menu_creation()
+            afficher_personnage(hero)
+
+            print("\nDes gobelins surgissent de l'ombre!")
+            ennemis = [creer_personnage("Gobelin 1", Classes.VOYOU),
+                       creer_personnage("Gobelin 2", Classes.VOYOU)]
+            for e in ennemis:
+                e.PV = e.PV_max = 8
+                e.armure = 2
+
+            combat_interactif([hero], ennemis)
+
+            if input("\nSauvegarder? (o/n): ").lower() == "o":
+                sauvegarder({"hero": hero.to_dict(), "victories": 1})
+
+        elif choix == "2":
+            data = charger()
+            if data and "hero" in data:
+                hero = Personnage.from_dict(data["hero"])
+                afficher_personnage(hero)
+                print(f"Victoires: {data.get('victories', 0)}")
+            input("\nEntrée pour continuer...")
+
+        elif choix == "3":
+            print("Au revoir, aventurier!")
+            break
+        else:
+            print("Choix invalide.")
+
+
+if __name__ == "__main__":
+    main()
