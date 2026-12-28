@@ -79,8 +79,13 @@ Les coffres de donjon peuvent contenir des **armes et armures** à équiper :
 - **Gants** (slot dédié, bonus Esquive) : Gants de fer (+10), Gants d'ombres
   (+15), Gants de dragon (+20 Esquive, +2 protection)
 - **Consommables** : Potion de soins (+6 PV), Grande potion (+12 PV),
-  Cristal de mana (+3 MP), Élixir de mana (+6 MP) — à utiliser depuis
-  l'inventaire, l'objet est consommé
+  Cristal de mana (+3 MP), Élixir de mana (+6 MP)
+  - **Utilisables EN COMBAT** : nouvelle action « Utiliser : … » dans la liste
+    des actions — les potions.soignent un allié (cible alliée), les cristaux
+    incrémentent le mana du lanceur. L'objet est consommé de l'inventaire commun.
+  - Hors combat : utilisables depuis l'onglet inventaire.
+  - Si le personnage est déjà au maximum de PV/MP, l'objet n'est **pas**
+    consommé (message explicite).
 - Équipez ou utilisez les objets depuis la **fiche du personnage**
   (Qt : onglet « Inventaire équipe » ; texte : menu dédié).
 - **Inventaire COMMUN à toute l'équipe** : tous les butins et trésors vont

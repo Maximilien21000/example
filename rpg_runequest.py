@@ -429,19 +429,27 @@ class Equipe:
                 f"(protection totale : {membre.protection_totale()}).")
 
     def utiliser_conso(self, membre: Personnage, nom_obj: str) -> str:
-        """Consomme un objet de l'inventaire commun (régénère PV ou MP)."""
+        """Consomme un objet de l'inventaire commun (régénère PV ou MP).
+        L'objet n'est PAS consommé si son effet est nul (déjà au maximum)."""
         eq = next((e for e in self.inventaire
                    if e.nom == nom_obj and e.type == "conso"), None)
         if eq is None:
             return f"Consommable introuvable : {nom_obj}"
-        self.inventaire.remove(eq)
         if eq.effet == "pv":
+            if membre.PV >= membre.PV_max:
+                return (f"{membre.nom} a déjà tous ses PV "
+                        f"({membre.PV}/{membre.PV_max}) — {eq.nom} non consommé.")
             avant = membre.PV
             membre.guerir(eq.valeur)
+            self.inventaire.remove(eq)
             return (f"{membre.nom} boit {eq.nom} : +{membre.PV - avant} PV "
                     f"({membre.PV}/{membre.PV_max}).")
+        if membre.MP >= membre.MP_max:
+            return (f"{membre.nom} a déjà tout son mana "
+                    f"({membre.MP}/{membre.MP_max}) — {eq.nom} non consommé.")
         avant_mp = membre.MP
         membre.recupere_magie(eq.valeur)
+        self.inventaire.remove(eq)
         return (f"{membre.nom} utilise {eq.nom} : +{membre.MP - avant_mp} MP "
                 f"({membre.MP}/{membre.MP_max}).")
 
@@ -777,6 +785,16 @@ class Combat:
             "label": "Défendre (+20 Esquive jusqu'au prochain tour)",
             "disponible": True,
         })
+        # Consommables de l'inventaire COMMUN utilisables en combat
+        for eq in self.inventaire:
+            if eq.type != "conso":
+                continue
+            actions.append({
+                "type": "conso", "eq_nom": eq.nom,
+                "cible_type": "allié" if eq.effet == "pv" else None,
+                "label": f"Utiliser : {eq.nom} ({eq.effet.upper()} +{eq.valeur})",
+                "disponible": True,
+            })
         return actions
 
     def ennemis_vivants(self) -> List[Personnage]:
@@ -798,7 +816,37 @@ class Combat:
         elif t == "defendre":
             hero.defend = True
             messages.append(f"{hero.nom} se défend (+20 Esquive).")
+        elif t == "conso":
+            eq = next((e for e in self.inventaire
+                       if e.nom == action["eq_nom"] and e.type == "conso"), None)
+            if eq is None:
+                messages.append("Objet introuvable dans l'inventaire commun.")
+            elif eq.effet == "pv":
+                messages.append(self._utiliser_conso_combat(eq, cible or hero))
+            else:
+                messages.append(self._utiliser_conso_combat(eq, hero))
         return messages
+
+    def _utiliser_conso_combat(self, eq: Equipement, cible: Personnage) -> str:
+        """Utilise un consommable en combat : régénère PV ou incrémente MP.
+        L'objet n'est pas consommé si l'effet est nul (déjà au maximum)."""
+        if eq.effet == "pv":
+            if cible.PV >= cible.PV_max:
+                return (f"{cible.nom} a déjà tous ses PV "
+                        f"({cible.PV}/{cible.PV_max}) — {eq.nom} non utilisé.")
+            avant = cible.PV
+            cible.guerir(eq.valeur)
+            self.inventaire.remove(eq)
+            return (f"{cible.nom} regagne +{cible.PV - avant} PV avec {eq.nom} "
+                    f"({cible.PV}/{cible.PV_max}).")
+        if cible.MP >= cible.MP_max:
+            return (f"{cible.nom} a déjà tout son mana "
+                    f"({cible.MP}/{cible.MP_max}) — {eq.nom} non utilisé.")
+        avant = cible.MP
+        cible.recupere_magie(eq.valeur)
+        self.inventaire.remove(eq)
+        return (f"{cible.nom} regagne +{cible.MP - avant} MP avec {eq.nom} "
+                f"({cible.MP}/{cible.MP_max}).")
 
     def tour_ennemis(self) -> List[str]:
         """Les ennemis agissent automatiquement (ordre DEX, cible aléatoire)."""

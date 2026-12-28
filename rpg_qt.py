@@ -428,10 +428,19 @@ class MainWindow(QMainWindow):
                      "sont partagés. Choisissez le membre qui equipped.")
         lbl.setWordWrap(True)
         lay.addWidget(lbl)
+        # Récapitulatif PV/MP de l'équipe pour voir les régénérations
+        recapitulatif = "   ".join(
+            f"{m.nom} : {m.PV}/{m.PV_max} PV, {m.MP}/{m.MP_max} MP"
+            for m in self.equipe.membres)
+        lbl_stats = QLabel(recapitulatif)
+        lbl_stats.setObjectName("header")
+        lay.addWidget(lbl_stats)
         self.liste_inventaire = QListWidget()
         for eq in self.equipe.inventaire:
             self.liste_inventaire.addItem(
                 QListWidgetItem(self._desc_obj(eq)))
+        if self.equipe.inventaire:
+            self.liste_inventaire.setCurrentRow(0)
         lay.addWidget(self.liste_inventaire)
         sel = QHBoxLayout()
         sel.addWidget(QLabel("Pour quel membre :"))
