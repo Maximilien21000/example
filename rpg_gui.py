@@ -136,7 +136,7 @@ class RPGApp(tk.Tk):
         # Onglet compétences
         ong_comp = ttk.Frame(nb)
         nb.add(ong_comp, text="Compétences")
-        tv = tk.Treeview(ong_comp, columns=("val",), show="tree headings", height=10)
+        tv = ttk.Treeview(ong_comp, columns=("val",), show="tree headings", height=10)
         tv.heading("#0", text="Compétence")
         tv.heading("val", text="%")
         tv.column("val", width=60, anchor="center")
@@ -147,7 +147,7 @@ class RPGApp(tk.Tk):
         # Onglet équipement
         ong_eq = ttk.Frame(nb)
         nb.add(ong_eq, text="Équipement")
-        tv2 = tk.Treeview(ong_eq, columns=("degats", "comp"), height=6)
+        tv2 = ttk.Treeview(ong_eq, columns=("degats", "comp"), height=6)
         tv2.heading("#0", text="Arme")
         tv2.heading("degats", text="Dégâts")
         tv2.heading("comp", text="Comp %")
