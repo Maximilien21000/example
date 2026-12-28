@@ -15,6 +15,7 @@ from rpg_runequest import (
     ouvrir_coffre, defuser_piege,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
+from rpg_icons import peindre_iconne, icone_pour_personnage
 
 
 COULEURS = {
@@ -136,14 +137,23 @@ class RPGApp(tk.Tk):
         ttk.Button(boutons, text="Rejouer", command=self._accueil).pack(side="left", padx=5)
 
     def _onglet_membre(self, parent, p: Personnage):
-        ttk.Label(parent, text=f"Niveau {p.niveau} — XP : {p.xp}/{p.seuil_niveau()}",
-                  style="Header.TLabel").pack(anchor="w", padx=8, pady=5)
-        ttk.Label(parent, text=(
-            f"FOR:{p.FOR}  CON:{p.CON}  SIZ:{p.SIZ}  DEX:{p.DEX}  "
-            f"INT:{p.INT}  POW:{p.POW}  CHA:{p.CHA}")).pack(anchor="w", padx=8)
-        ttk.Label(parent, text=(
+        haut = ttk.Frame(parent)
+        haut.pack(fill="x", padx=8, pady=5)
+        icone = tk.Canvas(haut, width=56, height=56, highlightthickness=0,
+                          bg=COULEURS["panneau"])
+        icone.pack(side="left", padx=(0, 10))
+        peindre_iconne(icone, icone_pour_personnage(p), 0, 0, 56)
+        infos = ttk.Frame(haut)
+        infos.pack(side="left", fill="x", expand=True)
+        ttk.Label(infos, text=f"{p.nom} — Niveau {p.niveau}",
+                  style="Header.TLabel").pack(anchor="w")
+        ttk.Label(infos, text=f"XP : {p.xp}/{p.seuil_niveau()}").pack(anchor="w")
+        ttk.Label(infos, text=(
+            f"FOR:{p.FOR} CON:{p.CON} SIZ:{p.SIZ} DEX:{p.DEX} "
+            f"INT:{p.INT} POW:{p.POW} CHA:{p.CHA}")).pack(anchor="w")
+        ttk.Label(infos, text=(
             f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}   Armure : {p.armure}"
-        )).pack(anchor="w", padx=8, pady=5)
+        )).pack(anchor="w", pady=3)
 
         tv = ttk.Treeview(parent, columns=("val",), show="tree headings", height=8)
         tv.heading("#0", text="Compétence")
@@ -195,6 +205,12 @@ class RPGApp(tk.Tk):
                   style="Titre.TLabel").pack(anchor="w")
         ttk.Label(principal, text=salle.description,
                   style="Header.TLabel").pack(anchor="w", pady=10)
+
+        # Carte du donjon
+        self.map_canvas = tk.Canvas(principal, height=64, bg=COULEURS["fond"],
+                                    highlightthickness=0)
+        self.map_canvas.pack(fill="x", pady=(0, 5))
+        self._dessiner_carte_donjon()
 
         ttk.Label(principal, text="Journal :", style="Header.TLabel").pack(anchor="w")
         self.journal = scrolledtext.ScrolledText(
@@ -258,18 +274,17 @@ class RPGApp(tk.Tk):
             titre += f" — Donjon salle {self.donjon.index + 1}/{len(self.donjon.salles)}"
         ttk.Label(principal, text=titre, style="Titre.TLabel").pack(anchor="w")
 
-        zone = ttk.Frame(principal)
-        zone.pack(fill="both", expand=True, pady=10)
+        # Carte du donjon (progression des salles)
+        if self.donjon_combat and self.donjon and not self.donjon.termine():
+            self.map_canvas = tk.Canvas(principal, height=64, bg=COULEURS["fond"],
+                                        highlightthickness=0)
+            self.map_canvas.pack(fill="x", pady=(0, 5))
+            self._dessiner_carte_donjon()
 
-        gauche = ttk.LabelFrame(zone, text="Votre équipe")
-        gauche.pack(side="left", fill="both", expand=True, padx=5)
-        droite = ttk.LabelFrame(zone, text="Ennemis")
-        droite.pack(side="right", fill="both", expand=True, padx=5)
-
-        self.zone_heroes = ttk.Frame(gauche)
-        self.zone_heroes.pack(fill="both", expand=True, padx=5, pady=5)
-        self.zone_ennemis = ttk.Frame(droite)
-        self.zone_ennemis.pack(fill="both", expand=True, padx=5, pady=5)
+        # Carte de bataille : arène avec icônes des combattants
+        self.battle_canvas = tk.Canvas(principal, height=200, bg="#2a2138",
+                                       highlightthickness=0)
+        self.battle_canvas.pack(fill="both", expand=True, pady=5)
 
         ttk.Label(principal, text="Journal :", style="Header.TLabel").pack(anchor="w")
         self.journal = scrolledtext.ScrolledText(
@@ -296,7 +311,7 @@ class RPGApp(tk.Tk):
         self.cb_cible.grid(row=2, column=1, padx=5, pady=3, sticky="w")
 
         ttk.Button(controles, text="▶ Jouer",
-                   command=self._jouer_tour).grid(row=1, column=3, rowspan=2, padx=10)
+                   command=self._jouer_tour).grid(row=1, column=3, padx=10)
         ttk.Button(controles, text="🏃 Fuir",
                    style="Danger.TButton",
                    command=self._fuir).grid(row=2, column=3, padx=5)
@@ -307,33 +322,145 @@ class RPGApp(tk.Tk):
         self._maj_controles()
 
     def _rafraichir_combat(self):
-        for w in self.zone_heroes.winfo_children():
-            w.destroy()
-        for w in self.zone_ennemis.winfo_children():
-            w.destroy()
+        if hasattr(self, "battle_canvas"):
+            self._dessiner_bataille()
+        if hasattr(self, "map_canvas"):
+            self._dessiner_carte_donjon()
 
-        for h in self.equipe:
-            self._carte_combattant(self.zone_heroes, h, False)
-        for e in self.ennemis:
-            self._carte_combattant(self.zone_ennemis, e, True)
+    def _dessiner_bataille(self):
+        """Dessine l'arène : pavés de donjon, héros à gauche, monstres à droite."""
+        c = self.battle_canvas
+        c.delete("all")
+        w = max(c.winfo_width(), 600)
+        h = max(c.winfo_height(), 200)
+        # Pavés de sol
+        for row in range(0, h, 34):
+            offset = 36 if (row // 34) % 2 else 0
+            for col in range(-72, w, 72):
+                x0 = col + offset
+                c.create_rectangle(x0, row, x0 + 68, row + 30,
+                                   outline="#3a2f4a", width=1)
+        # Séparateur central
+        c.create_line(w / 2, 8, w / 2, h - 8, fill="#4a3f5a", width=2)
+        c.create_text(w / 2, 12, text="⚔", fill="#4a3f5a",
+                      font=("TkDefaultFont", 14))
+        self._placers_combattants(c, self.equipe, x=90, cote="hero")
+        self._placers_combattants(c, self.ennemis, x=w - 90, cote="monstre")
+
+    def _placers_combattants(self, c, liste, x, cote):
+        n = len(liste)
+        if n == 0:
+            return
+        h = max(self.battle_canvas.winfo_height(), 200)
+        espace = min(96, (h - 16) / n)
+        y_debut = (h - espace * n) / 2 + espace / 2
+        taille = 44
+        for i, p in enumerate(liste):
+            y = int(y_debut + i * espace)
+            mort = p.PV <= 0
+            peindre_iconne(c, icone_pour_personnage(p),
+                           x - taille // 2, y - taille // 2, taille)
+            if mort:
+                # Croix rouge sur les combattants à terre
+                c.create_line(x - 20, y - 20, x + 20, y + 20,
+                              fill="#e74c3c", width=3)
+                c.create_line(x - 20, y + 20, x + 20, y - 20,
+                              fill="#e74c3c", width=3)
+            couleur = "#e74c3c" if cote == "monstre" else "#2ecc71"
+            if mort:
+                couleur = "#888888"
+            c.create_text(x, y + taille // 2 + 10, text=p.nom, fill=couleur,
+                          font=("Segoe UI", 9, "bold"))
+            if mort:
+                c.create_text(x, y + taille // 2 + 24, text="À TERRE",
+                              fill="#e74c3c", font=("Segoe UI", 8, "bold"))
+            else:
+                bw = 64
+                ratio = max(0, p.PV) / p.PV_max
+                by = y + taille // 2 + 20
+                c.create_rectangle(x - bw // 2, by, x + bw // 2, by + 7,
+                                   fill="#1a1a2e", outline="#555566")
+                c.create_rectangle(x - bw // 2 + 1, by + 1,
+                                   x - bw // 2 + 1 + (bw - 2) * ratio, by + 6,
+                                   fill="#2ecc71" if cote == "hero" else "#e74c3c")
+                c.create_text(x, by + 16, text=f"{p.PV}/{p.PV_max} PV   MP {p.MP}",
+                              fill="#eaeaea", font=("Segoe UI", 8))
+
+    def _dessiner_carte_donjon(self):
+        """Bandeau des salles du donjon avec la position courante surlignée."""
+        if not self.donjon:
+            return
+        c = self.map_canvas
+        c.delete("all")
+        salles = self.donjon.salles
+        n = len(salles)
+        w = max(c.winfo_width(), 600)
+        pas = w / (n + 1)
+        y = 32
+        for i, s in enumerate(salles):
+            x = pas * (i + 1)
+            courante = i == self.donjon.index
+            faite = i < self.donjon.index
+            couleur = "#f1c40f" if courante else ("#2ecc71" if faite else "#555566")
+            rayon = 15 if courante else 11
+            if i < n - 1:
+                c.create_line(x + rayon, y, pas * (i + 2) - rayon, y,
+                              fill="#555566", width=2)
+            c.create_oval(x - rayon, y - rayon, x + rayon, y + rayon,
+                          fill=couleur, outline="#1a1a2e", width=2)
+            self._icone_salle(c, s.type, x, y, 8 if courante else 6,
+                              "#1a1a2e" if courante else "#eaeaea")
+        c.create_text(8, 8, text=f"Salle {self.donjon.index + 1}/{n}", anchor="w",
+                      fill="#eaeaea", font=("Segoe UI", 9))
+
+    def _icone_salle(self, c, type_salle, x, y, r, couleur):
+        """Pictogramme dessiné pour le type de salle."""
+        if type_salle == TYPE_COMBAT:
+            # Épées croisées
+            c.create_line(x - r, y - r, x + r, y + r, fill=couleur, width=2)
+            c.create_line(x - r, y + r, x + r, y - r, fill=couleur, width=2)
+        elif type_salle == TYPE_TREASURE:
+            # Coffre
+            c.create_rectangle(x - r, y - r // 2, x + r, y + r,
+                               outline=couleur, width=2)
+            c.create_line(x - r, y - r // 2, x + r, y - r // 2, fill=couleur, width=2)
+        elif type_salle == TYPE_PIEGE:
+            # Triangle d'avertissement
+            c.create_polygon(x, y - r, x - r, y + r, x + r, y + r,
+                             outline=couleur, width=2)
+            c.create_text(x, y + r // 3, text="!", fill=couleur,
+                          font=("TkDefaultFont", 8, "bold"))
+        else:  # boss : couronne
+            c.create_polygon(x - r, y + r // 2, x - r, y - r // 2, x - r // 2, y,
+                             x, y - r, x + r // 2, y, x + r, y - r // 2, x + r, y + r // 2,
+                             outline=couleur, width=2)
 
     def _carte_combattant(self, parent, p: Personnage, ennemi: bool):
         carte = ttk.Frame(parent)
         carte.pack(fill="x", pady=5)
 
+        # Icône du personnage ou du monstre
+        icone = tk.Canvas(carte, width=48, height=48, highlightthickness=0,
+                          bg=COULEURS["panneau"])
+        icone.pack(side="left", padx=(2, 8))
+        peindre_iconne(icone, icone_pour_personnage(p), 0, 0, 48)
+
+        infos = ttk.Frame(carte)
+        infos.pack(side="left", fill="x", expand=True)
+
         couleur = COULEURS["rouge"] if ennemi else COULEURS["vert"]
-        nom = ttk.Label(carte, text=f"{p.nom} (Niv. {p.niveau})",
+        nom = ttk.Label(infos, text=f"{p.nom} (Niv. {p.niveau})",
                         font=("Segoe UI", 11, "bold"), foreground=couleur)
         nom.pack(anchor="w")
 
         if p.PV <= 0:
-            ttk.Label(carte, text="À TERRE", foreground=COULEURS["rouge"],
+            ttk.Label(infos, text="À TERRE", foreground=COULEURS["rouge"],
                       font=("Segoe UI", 10, "bold")).pack(anchor="w")
             return
 
-        ttk.Label(carte, text=f"PV {p.PV}/{p.PV_max}   MP {p.MP}/{p.MP_max}"
+        ttk.Label(infos, text=f"PV {p.PV}/{p.PV_max}   MP {p.MP}/{p.MP_max}"
                   ).pack(anchor="w")
-        prog = ttk.Progressbar(carte, maximum=p.PV_max, value=max(0, p.PV),
+        prog = ttk.Progressbar(infos, maximum=p.PV_max, value=max(0, p.PV),
                                length=200)
         prog.pack(fill="x", pady=2)
 
@@ -458,7 +585,7 @@ class RPGApp(tk.Tk):
             if ok:
                 self._log(f"★ {hero.nom} : {nom} {avant}% → {apres}% ★")
             fen.destroy()
-            if hasattr(self, "zone_heroes"):
+            if hasattr(self, "battle_canvas"):
                 self._rafraichir_combat()
             self._choisir_amelioration(hero)
 

@@ -7,6 +7,8 @@ Jouez avec une **équipe de 3 personnages** que vous choisissez.
 
 - **`rpg_runequest.py`** — version texte (terminal)
 - **`rpg_gui.py`** — version graphique (tkinter, inclus dans Python)
+- **`rpg_icons.py`** — icônes dessinées sur Canvas (7 classes + 6 monstres,
+  aucune image externe nécessaire)
 
 ## Fonctionnalités
 
@@ -26,6 +28,15 @@ Jouez avec une **équipe de 3 personnages** que vous choisissez.
   - À chaque niveau, le joueur **choisit une compétence à améliorer de +1D6** (plafond 100%)
   - Amélioration automatique des compétences après un jet réussi : D100 ≤ moitié de la valeur → +1D4 (règle BRP, plafond 100%)
 - Sauvegarde des parties (inclut niveau et XP)
+
+## Interface graphique
+
+- **Carte de bataille** : arène en pavés de donjon, héros à gauche, monstres à
+  droite, chacun représenté par son **icône** (classe ou monstre) avec barre de PV
+  ; une croix rouge marque les combattants à terre
+- **Carte de donjon** : bandeau des salles avec pictogrammes (épées croisées,
+  coffre, piège, couronne de boss) et position courante surlignée
+- Icônes également sur les cartes de combattants et la fiche d'équipe
 
 ## Bestiaire
 
