@@ -272,18 +272,18 @@ body {
 
 /* ---------- Thèmes environnements ---------- */
 .env-foret .battlefield, .env-foret .room-card {
-  background: linear-gradient(135deg, #1e3a1e 0%, #0d1f0d 100%);
-  border-color: #2e5a2e;
+  background: linear-gradient(135deg, #2d5a2d 0%, #1a3a1a 50%, #0d240d 100%);
+  border-color: #4a8a4a;
 }
 .env-cave .battlefield, .env-cave .room-card {
-  background: linear-gradient(135deg, #3a1e1e 0%, #1f0d0d 100%);
-  border-color: #5a2e2e;
+  background: linear-gradient(135deg, #5a2d2d 0%, #3a1a1a 50%, #240d0d 100%);
+  border-color: #8a4a4a;
 }
 .env-grotte .battlefield, .env-grotte .room-card {
-  background: linear-gradient(135deg, #1e1e3a 0%, #0d0d1f 100%);
-  border-color: #2e2e5a;
+  background: linear-gradient(135deg, #2d2d5a 0%, #1a1a3a 50%, #0d0d24 100%);
+  border-color: #4a4a8a;
 }
 .env-salle .battlefield, .env-salle .room-card {
-  background: linear-gradient(135deg, #3a2e1e 0%, #1f160d 100%);
-  border-color: #5a4a2e;
+  background: linear-gradient(135deg, #5a4a2d 0%, #3a2e1a 50%, #24160d 100%);
+  border-color: #8a6a4a;
 }
