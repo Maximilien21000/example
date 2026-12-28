@@ -2,6 +2,11 @@
 
 Un RPG en Python au tour par tour inspiré des classes et règles de **RuneQuest** (Chaosium).
 
+## Versions
+
+- **`rpg_runequest.py`** — version texte (terminal)
+- **`rpg_gui.py`** — version graphique (tkinter, inclus dans Python)
+
 ## Fonctionnalités
 
 - Création de personnage avec les classes RuneQuest (Guerrier, Voyou, Prêtre, Mage, etc.)
@@ -14,7 +19,11 @@ Un RPG en Python au tour par tour inspiré des classes et règles de **RuneQuest
 ## Installation
 
 ```bash
+# Version texte
 python3 rpg_runequest.py
+
+# Version graphique
+python3 rpg_gui.py
 ```
 
 ## Licence
