@@ -210,6 +210,7 @@ class RPGApp(tk.Tk):
         self.map_canvas = tk.Canvas(principal, height=64, bg=COULEURS["fond"],
                                     highlightthickness=0)
         self.map_canvas.pack(fill="x", pady=(0, 5))
+        self.map_canvas.bind("<Configure>", lambda e: self._dessiner_carte_donjon())
         self._dessiner_carte_donjon()
 
         ttk.Label(principal, text="Journal :", style="Header.TLabel").pack(anchor="w")
@@ -279,12 +280,15 @@ class RPGApp(tk.Tk):
             self.map_canvas = tk.Canvas(principal, height=64, bg=COULEURS["fond"],
                                         highlightthickness=0)
             self.map_canvas.pack(fill="x", pady=(0, 5))
+            self.map_canvas.bind("<Configure>",
+                                 lambda e: self._dessiner_carte_donjon())
             self._dessiner_carte_donjon()
 
         # Carte de bataille : arène avec icônes des combattants
         self.battle_canvas = tk.Canvas(principal, height=200, bg="#2a2138",
                                        highlightthickness=0)
         self.battle_canvas.pack(fill="both", expand=True, pady=5)
+        self.battle_canvas.bind("<Configure>", lambda e: self._dessiner_bataille())
 
         ttk.Label(principal, text="Journal :", style="Header.TLabel").pack(anchor="w")
         self.journal = scrolledtext.ScrolledText(
@@ -344,47 +348,71 @@ class RPGApp(tk.Tk):
         c.create_line(w / 2, 8, w / 2, h - 8, fill="#4a3f5a", width=2)
         c.create_text(w / 2, 12, text="⚔", fill="#4a3f5a",
                       font=("TkDefaultFont", 14))
-        self._placers_combattants(c, self.equipe, x=90, cote="hero")
-        self._placers_combattants(c, self.ennemis, x=w - 90, cote="monstre")
+        self._placers_combattants(c, self.equipe, cote="hero")
+        self._placers_combattants(c, self.ennemis, cote="monstre")
 
-    def _placers_combattants(self, c, liste, x, cote):
+    def _placers_combattants(self, c, liste, cote):
+        """Dispose les combattants en lignes : icône + infos côte à côte.
+        Chaque combattant est centré dans sa cellule verticale : les blocs
+        ne se chevauchent jamais et restent dans le canvas."""
         n = len(liste)
         if n == 0:
             return
         h = max(self.battle_canvas.winfo_height(), 200)
-        espace = min(96, (h - 16) / n)
-        y_debut = (h - espace * n) / 2 + espace / 2
-        taille = 44
+        w = max(self.battle_canvas.winfo_width(), 600)
+        pas = min(64, h / n)
+        marge = (h - pas * n) / 2
+        hero_cote = cote == "hero"
+        if hero_cote:
+            x_ic, x_tx, ancre_haut = 46, 74, "nw"
+        else:
+            x_ic, x_tx, ancre_haut = w - 46, w - 74, "ne"
+        mode = "normal" if pas >= 40 else ("compact" if pas >= 28 else "mini")
         for i, p in enumerate(liste):
-            y = int(y_debut + i * espace)
             mort = p.PV <= 0
+            if mode == "normal":
+                taille = min(40, int(pas * 0.6))
+                bloc_h = max(taille, 36)
+            elif mode == "compact":
+                taille = min(40, int(pas * 0.6))
+                bloc_h = max(taille, 26)
+            else:
+                taille = max(8, min(24, int(pas * 0.6)))
+                bloc_h = max(taille, 12)
+            cellule_haut = marge + i * pas
+            haut = int(cellule_haut + (pas - bloc_h) / 2)
+            y = haut + taille // 2
             peindre_iconne(c, icone_pour_personnage(p),
-                           x - taille // 2, y - taille // 2, taille)
+                           x_ic - taille // 2, haut, taille)
             if mort:
-                # Croix rouge sur les combattants à terre
-                c.create_line(x - 20, y - 20, x + 20, y + 20,
+                r = max(6, taille // 2 - 4)
+                c.create_line(x_ic - r, y - r, x_ic + r, y + r,
                               fill="#e74c3c", width=3)
-                c.create_line(x - 20, y + 20, x + 20, y - 20,
+                c.create_line(x_ic - r, y + r, x_ic + r, y - r,
                               fill="#e74c3c", width=3)
             couleur = "#e74c3c" if cote == "monstre" else "#2ecc71"
             if mort:
                 couleur = "#888888"
-            c.create_text(x, y + taille // 2 + 10, text=p.nom, fill=couleur,
+            c.create_text(x_tx, haut, text=p.nom, fill=couleur, anchor=ancre_haut,
                           font=("Segoe UI", 9, "bold"))
+            if mode == "mini":
+                continue
+            by = haut + 16
             if mort:
-                c.create_text(x, y + taille // 2 + 24, text="À TERRE",
-                              fill="#e74c3c", font=("Segoe UI", 8, "bold"))
-            else:
-                bw = 64
-                ratio = max(0, p.PV) / p.PV_max
-                by = y + taille // 2 + 20
-                c.create_rectangle(x - bw // 2, by, x + bw // 2, by + 7,
-                                   fill="#1a1a2e", outline="#555566")
-                c.create_rectangle(x - bw // 2 + 1, by + 1,
-                                   x - bw // 2 + 1 + (bw - 2) * ratio, by + 6,
-                                   fill="#2ecc71" if cote == "hero" else "#e74c3c")
-                c.create_text(x, by + 16, text=f"{p.PV}/{p.PV_max} PV   MP {p.MP}",
-                              fill="#eaeaea", font=("Segoe UI", 8))
+                c.create_text(x_tx, by, text="À TERRE", fill="#e74c3c",
+                              anchor=ancre_haut, font=("Segoe UI", 8, "bold"))
+                continue
+            bw = 80
+            ratio = max(0, p.PV) / p.PV_max
+            x0 = x_tx if hero_cote else x_tx - bw
+            c.create_rectangle(x0, by, x0 + bw, by + 7,
+                               fill="#1a1a2e", outline="#555566")
+            c.create_rectangle(x0 + 1, by + 1, x0 + 1 + (bw - 2) * ratio, by + 6,
+                               fill="#2ecc71" if hero_cote else "#e74c3c")
+            if mode == "normal":
+                c.create_text(x_tx, by + 10, text=f"{p.PV}/{p.PV_max} PV  MP {p.MP}",
+                              fill="#eaeaea", anchor=ancre_haut,
+                              font=("Segoe UI", 8))
 
     def _dessiner_carte_donjon(self):
         """Bandeau des salles du donjon avec la position courante surlignée."""
