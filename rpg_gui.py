@@ -270,7 +270,7 @@ class RPGApp(tk.Tk):
             self._fiche()
             return
         if fonction is ouvrir_coffre:
-            self._log(fonction(self.equipe))
+            self._log(fonction(self.equipe, self.donjon.salle_courante()))
         else:
             self._log(fonction(self.equipe.premier_vivant()))
         if self.equipe.est_terminee():

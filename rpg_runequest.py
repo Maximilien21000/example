@@ -169,9 +169,16 @@ GANTS_TREASURE = [
 CONSOMABLES = [
     Equipement("Potion de soins", "conso", effet="pv", valeur=6),
     Equipement("Grande potion de soins", "conso", effet="pv", valeur=12),
-    Equipement("Cristal de mana", "conso", effet="mp", valeur=3),
-    Equipement("Elixir de mana", "conso", effet="mp", valeur=6),
+    # Les cristaux AUGMENTENT le nombre maximum de points de mana (MP max),
+    # contrairement aux potions qui régénèrent les PV actuels.
+    Equipement("Cristal de mana", "conso", effet="mp_max", valeur=3),
+    Equipement("Elixir de mana", "conso", effet="mp_max", valeur=6),
 ]
+
+
+def label_effet(eq: Equipement) -> str:
+    """Label lisible de l'effet d'un consommable."""
+    return {"pv": "PV", "mp": "MP", "mp_max": "MP max"}.get(eq.effet, eq.effet)
 
 
 def butin_monstre(niveau: int) -> Optional[Equipement]:
@@ -444,6 +451,13 @@ class Equipe:
             self.inventaire.remove(eq)
             return (f"{membre.nom} boit {eq.nom} : +{membre.PV - avant} PV "
                     f"({membre.PV}/{membre.PV_max}).")
+        if eq.effet == "mp_max":
+            # Le cristal AUGMENTE le nombre maximum de points de mana
+            membre.MP_max += eq.valeur
+            membre.MP += eq.valeur
+            self.inventaire.remove(eq)
+            return (f"{membre.nom} brise {eq.nom} : MP max porté à "
+                    f"{membre.MP_max} (MP {membre.MP}/{membre.MP_max}).")
         if membre.MP >= membre.MP_max:
             return (f"{membre.nom} a déjà tout son mana "
                     f"({membre.MP}/{membre.MP_max}) — {eq.nom} non consommé.")
@@ -619,6 +633,7 @@ class Salle:
     description: str
     monstres: List[Personnage] = field(default_factory=list)
     environnement: str = "salle"  # "foret", "cave", "grotte", "salle"
+    contenu: Optional[Equipement] = None  # pour les coffres : objet à obtenir
 
 
 ENVIRONNEMENTS = ["foret", "cave", "grotte", "salle"]
@@ -658,8 +673,12 @@ class Donjon:
                 self.salles.append(Salle(TYPE_COMBAT, f"Rencontre : {noms}!", monos,
                                          environnement=env))
             elif roll < 0.8:
-                self.salles.append(Salle(TYPE_TREASURE, "Un coffre au trésor !", [],
-                                         environnement=env))
+                contenu = _tirer_contenu_coffre()
+                self.salles.append(Salle(
+                    TYPE_TREASURE,
+                    f"Un coffre au trésor contient : {contenu.nom}"
+                    f"{contenu.restrictions_texte()}!",
+                    [], environnement=env, contenu=contenu))
             else:
                 self.salles.append(Salle(TYPE_PIEGE, "Un piège sur le passage !", [],
                                          environnement=env))
@@ -688,12 +707,31 @@ class Donjon:
         return self.index >= len(self.salles)
 
 
-def ouvrir_coffre(equipe: "Equipe") -> str:
+def _tirer_contenu_coffre() -> Equipement:
+    """Tire le contenu d'un coffre au trésor (toujours un objet)."""
+    roll = random.random()
+    if roll < 0.30:
+        return random.choice(random.choice([ARMES_TREASURE, ARMURES_TREASURE]))
+    if roll < 0.50:
+        return random.choice(GANTS_TREASURE)
+    return random.choice(CONSOMABLES)
+
+
+def ouvrir_coffre(equipe: "Equipe", salle: "Salle | None" = None) -> str:
     """Ouvre un coffre au trésor : l'inventaire COMMUN reçoit les objets,
-    les effets personnels vont au meneur (premier vivant)."""
+    les effets personnels vont au meneur (premier vivant).
+    Si la salle est fournie, son contenu prédéfini est utilisé."""
     hero = equipe.premier_vivant()
     if hero is None:
         return "Personne pour ouvrir le coffre."
+    if salle is not None and salle.contenu is not None:
+        eq = salle.contenu
+        equipe.ajouter(eq)
+        if eq.type == "conso":
+            return (f"Coffre ouvert : {eq.nom} ({label_effet(eq)} +{eq.valeur}) "
+                    f"ajouté à l'inventaire commun.")
+        return (f"Coffre ouvert : {eq.nom}{eq.restrictions_texte()} "
+                f"ajouté à l'inventaire commun. Équipez-le depuis l'inventaire.")
     roll = random.random()
     if roll < 0.25:
         # Arme ou armure à équiper depuis l'inventaire commun
@@ -806,7 +844,7 @@ class Combat:
             actions.append({
                 "type": "conso", "eq_nom": eq.nom,
                 "cible_type": "allié" if eq.effet == "pv" else None,
-                "label": f"Utiliser : {eq.nom} ({eq.effet.upper()} +{eq.valeur})",
+                "label": f"Utiliser : {eq.nom} ({label_effet(eq)} +{eq.valeur})",
                 "disponible": True,
             })
         return actions
@@ -853,6 +891,13 @@ class Combat:
             self.inventaire.remove(eq)
             return (f"{cible.nom} regagne +{cible.PV - avant} PV avec {eq.nom} "
                     f"({cible.PV}/{cible.PV_max}).")
+        if eq.effet == "mp_max":
+            # Le cristal AUGMENTE le maximum de mana du lanceur
+            cible.MP_max += eq.valeur
+            cible.MP += eq.valeur
+            self.inventaire.remove(eq)
+            return (f"{cible.nom} brise {eq.nom} : MP max porté à "
+                    f"{cible.MP_max} (MP {cible.MP}/{cible.MP_max}).")
         if cible.MP >= cible.MP_max:
             return (f"{cible.nom} a déjà tout son mana "
                     f"({cible.MP}/{cible.MP_max}) — {eq.nom} non utilisé.")
@@ -988,6 +1033,34 @@ def sauvegarder(partie: Dict[str, Any], filename: str = "sauvegarde_rpg.json"):
     print(f"Partie sauvegardée dans {filename}")
 
 
+SAUVEGARDE_AUTO = os.path.join(
+    os.path.expanduser("~"), ".rpg_runequest_sauvegarde.json")
+
+
+def sauvegarde_auto(equipe: "Equipe", filename: str = SAUVEGARDE_AUTO) -> bool:
+    """Sauvegarde automatique de l'équipe (membres + inventaire commun)."""
+    try:
+        with open(filename, "w", encoding="utf-8") as f:
+            json.dump({"equipe": equipe.to_dict()}, f, ensure_ascii=False, indent=2)
+        return True
+    except OSError:
+        return False
+
+
+def charger_auto(filename: str = SAUVEGARDE_AUTO) -> Optional["Equipe"]:
+    """Charge la sauvegarde automatique si elle existe."""
+    if not os.path.exists(filename):
+        return None
+    try:
+        with open(filename, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if data and "equipe" in data:
+            return Equipe.from_dict(data["equipe"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return None
+
+
 def charger(filename: str = "sauvegarde_rpg.json") -> Optional[Dict[str, Any]]:
     if not os.path.exists(filename):
         print(f"Aucune sauvegarde: {filename}")
@@ -1032,7 +1105,7 @@ def _desc_obj(eq: Equipement) -> str:
     if eq.type == "arme":
         detail = eq.degats
     elif eq.type == "conso":
-        detail = f"{eq.effet.upper()} +{eq.valeur}"
+        detail = f"{label_effet(eq)} +{eq.valeur}"
     elif eq.type == "gant":
         detail = f"+{eq.bonus_esquive} Esquive"
         if eq.protection:
@@ -1211,7 +1284,7 @@ def explorer_donjon(equipe: "Equipe"):
             if meneur is None:
                 break
             if salle.type == TYPE_TREASURE:
-                print(ouvrir_coffre(equipe))
+                print(ouvrir_coffre(equipe, salle))
             elif salle.type == TYPE_PIEGE:
                 print(defuser_piege(menteur))
         if equipe.est_terminee():

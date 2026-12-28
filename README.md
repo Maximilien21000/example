@@ -64,7 +64,14 @@ Interface sombre avec widgets Qt, **carte de bataille** (arène en pavés, héro
   ; une croix rouge marque les combattants à terre
 - **Carte de donjon** : bandeau des salles avec pictogrammes (épées croisées,
   coffre, piège, couronne de boss) et position courante surlignée
-- Icônes également sur les cartes de combattants et la fiche d'équipe
+  **Le contenu des coffres est indiqué dans la description de la salle**
+  (« Un coffre au trésor contient : Armure de plates ! »).
+- **Sauvegarde automatique** : la partie (équipe + inventaire commun) est
+  sauvegardée à la fermeture de l'application et après chaque action ;
+  elle est **rechargée automatiquement au prochain lancement**.
+- Icônes également sur les cartes de combattants et la fiche d'équipe.
+- **Design enrichi** : icônes avec ombrage, contour et reflets, fond de
+  bataille avec dégradé vertical.
 
 ## Bestiaire
 
@@ -95,12 +102,15 @@ Les coffres de donjon peuvent contenir des **armes et armures** à équiper :
 - **Gants** (slot dédié, bonus Esquive) : Gants de fer (+10), Gants d'ombres
   (+15), Gants de dragon (+20 Esquive, +2 protection)
 - **Consommables** : Potion de soins (+6 PV), Grande potion (+12 PV),
-  Cristal de mana (+3 MP), Élixir de mana (+6 MP)
+  **Cristal de mana (+3 MP max)**, Élixir de mana (+6 MP max)
+  - **Cristaux de mana** : augmentent le **nombre maximum de points de mana**
+    (MP max) du lanceur, pas seulement la régénération
+  - **Potions** : régénèrent les PV actuels d'un allié
   - **Utilisables EN COMBAT** : nouvelle action « Utiliser : … » dans la liste
     des actions — les potions.soignent un allié (cible alliée), les cristaux
-    incrémentent le mana du lanceur. L'objet est consommé de l'inventaire commun.
+    augmentent le MP max du lanceur. L'objet est consommé de l'inventaire commun.
   - Hors combat : utilisables depuis l'onglet inventaire.
-  - Si le personnage est déjà au maximum de PV/MP, l'objet n'est **pas**
+  - Si le personnage est déjà au maximum de PV, l'objet n'est **pas**
     consommé (message explicite).
 - Équipez ou utilisez les objets depuis la **fiche du personnage**
   (Qt : onglet « Inventaire équipe » ; texte : menu dédié).

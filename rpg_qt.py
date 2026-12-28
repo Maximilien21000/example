@@ -20,7 +20,8 @@ try:
         QDialogButtonBox, QListWidget, QListWidgetItem, QSizePolicy,
     )
     from PySide6.QtCore import Qt, QRectF, QPointF
-    from PySide6.QtGui import QPainter, QColor, QPen, QFont, QPolygonF
+    from PySide6.QtGui import (QPainter, QColor, QPen, QFont, QPolygonF,
+                               QLinearGradient)
 except ImportError:
     sys.exit("PySide6 est requis : installez-le avec `pip install PySide6`.")
 
@@ -28,7 +29,7 @@ from rpg_runequest import (
     Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage, Equipe,
     Combat, Donjon, creer_personnage, creer_monstre,
     ouvrir_coffre, defuser_piege, types_monstres_pour_niveau,
-    ENVIRONNEMENTS,
+    ENVIRONNEMENTS, sauvegarde_auto, charger_auto, label_effet,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
 from rpg_qt_icons import peindre_iconne, icone_pour_personnage
@@ -132,7 +133,12 @@ class BattleWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         theme = self.THEMES[self.theme]
-        p.fillRect(self.rect(), QColor(theme["fond"]))
+        # Dégradé de fond pour plus de profondeur
+        grad = QLinearGradient(0, 0, 0, h)
+        grad.setColorAt(0, QColor(theme["fond"]).lighter(140))
+        grad.setColorAt(0.6, QColor(theme["fond"]))
+        grad.setColorAt(1, QColor(theme["fond"]).darker(130))
+        p.fillRect(self.rect(), grad)
         self._dessiner_decor(p, w, h, theme)
         # Pavés de sol
         p.setPen(QPen(QColor(theme["motif"]), 1))
@@ -355,6 +361,11 @@ class MainWindow(QMainWindow):
         self._page_combat()
         self._page_donjon()
         self.stack.setCurrentWidget(self.page_creation)
+        # Reprise automatique de la partie sauvegardée
+        reprise = charger_auto()
+        if reprise is not None and reprise.membres:
+            self.equipe = reprise
+            self._montrer_fiche()
 
     # ------------------------------------------------------------------
     # CRÉATION DE L'ÉQUIPE
@@ -440,6 +451,7 @@ class MainWindow(QMainWindow):
             self.tabs_fiche.addTab(onglet, f"{m.nom} ({m.classe})")
         self.tabs_fiche.addTab(self._onglet_inventaire(), "🎒 Inventaire équipe")
         self.stack.setCurrentWidget(self.page_fiche)
+        self._autosauvegarder()
 
     def _onglet_membre(self, p: Personnage) -> QWidget:
         w = QWidget()
@@ -527,7 +539,7 @@ class MainWindow(QMainWindow):
         if eq.type == "arme":
             detail = eq.degats
         elif eq.type == "conso":
-            detail = f"{eq.effet.upper()} +{eq.valeur}"
+            detail = f"{label_effet(eq)} +{eq.valeur}"
         elif eq.type == "gant":
             detail = f"+{eq.bonus_esquive} Esquive"
             if eq.protection:
@@ -658,7 +670,7 @@ class MainWindow(QMainWindow):
             self._montrer_fiche()
             return
         if fonction is ouvrir_coffre:
-            self._log_donjon(fonction(self.equipe))
+            self._log_donjon(fonction(self.equipe, self.donjon.salle_courante()))
         else:
             self._log_donjon(fonction(self.equipe.premier_vivant()))
         if self.equipe.est_terminee():
@@ -668,6 +680,7 @@ class MainWindow(QMainWindow):
         for h in self.equipe.membres:
             self._choisir_amelioration(h)
         self.donjon.avancer()
+        self._autosauvegarder()
         self._montrer_donjon()
 
     def _log_donjon(self, message: str):
@@ -847,6 +860,7 @@ class MainWindow(QMainWindow):
                 self._montrer_fiche()
         else:
             self._maj_controles()
+        self._autosauvegarder()
 
     def _fuir(self):
         if QMessageBox.question(self, "Fuite", "Voulez-vous fuir le combat?",
@@ -879,6 +893,17 @@ class MainWindow(QMainWindow):
             if ok:
                 self._log(f"★ {hero.nom} : {nom} {avant}% → {apres}% ★")
             self.battle.set_combattants(self.equipe.membres, self.ennemis)
+
+
+    def _autosauvegarder(self):
+        """Sauvegarde automatique de la partie en cours."""
+        if self.equipe.membres:
+            sauvegarde_auto(self.equipe)
+
+    def closeEvent(self, event):
+        """Sauvegarde la partie quand on quitte l'application."""
+        self._autosauvegarder()
+        super().closeEvent(event)
 
 
 # ============================================================================

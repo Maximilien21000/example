@@ -29,8 +29,13 @@ FONDS = {
 
 
 def _fond(c, x, y, s, couleur):
-    c.create_oval(x + 2, y + 2, x + s - 2, y + s - 2,
-                  fill=couleur, outline="#1a1a2e", width=2)
+    """Fond avec contour sombre et reflet lumineux pour du volume."""
+    # Contour externe sombre
+    c.create_oval(x + 1, y + 1, x + s - 1, y + s - 1, fill="#0d0d18", outline="")
+    # Disque couleur
+    c.create_oval(x + 3, y + 3, x + s - 3, y + s - 3, fill=couleur, outline="")
+    # Reflet lumineux en haut à gauche
+    c.create_oval(x + 9, y + 7, x + 25, y + 17, fill="#ffffff", outline="")
 
 
 def _guerrier(c, x, y, s):
