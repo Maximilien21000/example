@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Icon } from './Icon.jsx'
 
-const CLASSES = ['Guerrier', 'Voyou', 'Prêtre', 'Mage', 'Chaman', 'Marchand', 'Artisan', 'Loup']
+const CLASSES = ['Guerrier', 'Voyou', 'Prêtre', 'Mage', 'Chaman', 'Marchand', 'Artisan']
 
 export function TeamSetup({ onSubmit }) {
   const [membres, setMembres] = useState([
