@@ -131,6 +131,25 @@ def fuir():
 
 
 # ----------------------------------------------------------------------
+# Campagne : biomes
+# ----------------------------------------------------------------------
+class BiomeInput(BaseModel):
+    biome_id: str
+
+
+@app.post("/api/biome/combat")
+def biome_combat(data: BiomeInput):
+    session.combat_biome(data.biome_id)
+    return session.etat()
+
+
+@app.post("/api/biome/donjon")
+def biome_donjon(data: BiomeInput):
+    session.donjon_biome(data.biome_id)
+    return session.etat()
+
+
+# ----------------------------------------------------------------------
 # Service du frontend React (build de production)
 # ----------------------------------------------------------------------
 DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"

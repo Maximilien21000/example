@@ -6,6 +6,7 @@ import { CombatView } from './components/CombatView.jsx'
 import { DungeonView } from './components/DungeonView.jsx'
 import { InventoryView } from './components/InventoryView.jsx'
 import { CharacterCard } from './components/CharacterCard.jsx'
+import { WorldMap } from './components/WorldMap.jsx'
 
 export default function App() {
   const [etat, setEtat] = useState(null)
@@ -49,13 +50,13 @@ export default function App() {
           </button>
           {aEquipe && (
             <nav className="tabs">
-              {['équipe', 'inventaire'].map((t) => (
+              {['carte', 'équipe', 'inventaire'].map((t) => (
                 <button
                   key={t}
                   className={`tab ${tab === t ? 'active' : ''}`}
                   onClick={() => { setTab(t); sounds.clic() }}
                 >
-                  {t === 'équipe' ? '👥 Équipe' : '🎒 Inventaire'}
+                  {t === 'carte' ? '🗺️ Carte' : t === 'équipe' ? '👥 Équipe' : '🎒 Inventaire'}
                 </button>
               ))}
             </nav>
@@ -110,6 +111,14 @@ export default function App() {
               </button>
             </div>
           </div>
+        )}
+
+        {aEquipe && tab === 'carte' && (
+          <WorldMap
+            campagne={etat.campagne}
+            onCombat={(bid) => update(api.biomeCombat(bid))}
+            onDonjon={(bid) => update(api.biomeDonjon(bid))}
+          />
         )}
 
         {aEquipe && tab === 'inventaire' && (

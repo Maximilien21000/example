@@ -376,3 +376,49 @@ body {
   animation: damage-float 1s ease-out forwards;
   text-shadow: 0 0 4px #000;
 }
+
+/* ---------- Carte du monde ---------- */
+.world-map h2 { color: var(--accent-bright); margin-bottom: 0.5rem; }
+.biome-path {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+.path-line {
+  display: flex;
+  align-items: center;
+  font-size: 1.5rem;
+  color: var(--accent);
+  padding: 0 0.5rem;
+}
+.biome-card {
+  background: var(--bg-card);
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  padding: 1rem;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.biome-card.courant {
+  border-color: var(--accent-bright);
+  box-shadow: 0 0 15px var(--accent);
+}
+.biome-card.termine { border-color: var(--success); opacity: 0.8; }
+.biome-card.verrouille { opacity: 0.4; }
+.biome-header { display: flex; justify-content: space-between; align-items: center; }
+.biome-env { font-size: 1.5rem; }
+.biome-card h3 { color: var(--accent-bright); font-size: 1rem; }
+.biome-desc { font-size: 0.8rem; color: var(--text-dim); line-height: 1.4; }
+.biome-progress { display: flex; flex-direction: column; gap: 0.3rem; }
+.progress-bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent); transition: width 0.3s; }
+.biome-progress span { font-size: 0.75rem; color: var(--text-dim); }
+.biome-done { color: var(--success); font-weight: bold; text-align: center; }
+.biome-locked { color: var(--text-dim); text-align: center; }
+.biome-actions { display: flex; flex-direction: column; gap: 0.4rem; }
+.biome-quete { font-size: 0.75rem; color: var(--xp); border-top: 1px solid var(--bg-light); padding-top: 0.5rem; }

@@ -19,6 +19,7 @@ from typing import Any, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import rpg_runequest as rpg  # noqa: E402
+from campaign import Campaign  # noqa: E402
 
 
 def perso_dict(p: rpg.Personnage) -> dict:
@@ -73,9 +74,11 @@ class SessionJeu:
         self.combat: Optional[rpg.Combat] = None
         self.donjon: Optional[rpg.Donjon] = None
         self.donjon_combat = False
-        self.contexte = "accueil"  # accueil | fiche | combat | donjon
+        self.contexte = "accueil"  # accueil | fiche | combat | donjon | carte
         self.heros_a_jouer: list[rpg.Personnage] = []
         self.messages: list[str] = []
+        self.campaign = Campaign()
+        self.biome_combat_en_cours: Optional[str] = None  # id du biome
 
     # ------------------------------------------------------------------
     # Persistance
@@ -272,7 +275,10 @@ class SessionJeu:
 
         if self.combat.est_fini():
             self._msg("=== " + self.combat.resultat() + " ===")
-            if not self.combat.heroes_vivants():
+            heroes_survivent = bool(self.combat.heroes_vivants())
+            if heroes_survivent:
+                self._maj_campagne_apres_combat()
+            if not heroes_survivent:
                 self._msg("Votre équipe est à terre... FIN.")
                 self.contexte = "fiche"
                 self.combat = None
@@ -361,6 +367,85 @@ class SessionJeu:
         self.sauvegarder()
 
     # ------------------------------------------------------------------
+    # Campagne : biomes
+    # ------------------------------------------------------------------
+    def combat_biome(self, biome_id: str):
+        """Lance un combat simple dans un biome."""
+        self._nets_messages()
+        if not self.equipe.membres:
+            self._msg("Créez d'abord une équipe.")
+            return
+        biome = self.campaign.biome_par_id(biome_id)
+        etat = self.campaign.etats[biome_id]
+        if etat.combats_faits >= biome["nb_combats"]:
+            self._msg(f"Tous les combats de ce biome sont terminés. Entrez dans le donjon !")
+            return
+        niveau = self.equipe.niveau_max()
+        types = biome["monstres"]
+        self.ennemis = [rpg.creer_monstre(random.choice(types), niveau)
+                        for _ in range(2)]
+        self.combat = rpg.Combat(self.equipe.membres, self.ennemis,
+                                 inventaire=self.equipe.inventaire,
+                                 environnement=biome["environnement"])
+        self.donjon = None
+        self.donjon_combat = False
+        self.biome_combat_en_cours = biome_id
+        self.heros_a_jouer = self.combat.heroes_vivants()
+        self.contexte = "combat"
+        self._msg(f"⚔️ Combat dans {biome['nom']} !")
+
+    def donjon_biome(self, biome_id: str):
+        """Lance le donjon final (boss) d'un biome."""
+        self._nets_messages()
+        if not self.equipe.membres:
+            self._msg("Créez d'abord une équipe.")
+            return
+        biome = self.campaign.biome_par_id(biome_id)
+        etat = self.campaign.etats[biome_id]
+        if etat.combats_faits < biome["nb_combats"]:
+            self._msg(f"Terminez d'abord les {biome['nb_combats']} combats simples !")
+            return
+        if etat.donjon_termine:
+            self._msg(f"Le donjon de ce biome est déjà terminé.")
+            return
+        niveau = self.equipe.niveau_max()
+        # Créer le boss + 2 gardes
+        boss = rpg.creer_monstre(biome["boss"], niveau + 1)
+        boss.nom = biome["boss_nom"]
+        boss.PV_max += 10
+        boss.PV = boss.PV_max
+        gardes = [rpg.creer_monstre(random.choice(biome["monstres"]), niveau)
+                  for _ in range(2)]
+        self.ennemis = [boss] + gardes
+        self.combat = rpg.Combat(self.equipe.membres, self.ennemis,
+                                 inventaire=self.equipe.inventaire,
+                                 environnement=biome["environnement"])
+        self.donjon = None
+        self.donjon_combat = False
+        self.biome_combat_en_cours = biome_id + "_boss"
+        self.heros_a_jouer = self.combat.heroes_vivants()
+        self.contexte = "combat"
+        self._msg(f"👑 DONJON : {biome['boss_nom']} vous attend dans {biome['nom']} !")
+
+    def _maj_campagne_apres_combat(self):
+        """Met à jour la campagne après la fin d'un combat de biome (victoire)."""
+        if not self.biome_combat_en_cours:
+            return
+        biome_id = self.biome_combat_en_cours
+        if biome_id.endswith("_boss"):
+            biome_id = biome_id[:-5]
+            self.campaign.donjon_victoire(biome_id)
+            biome = self.campaign.biome_par_id(biome_id)
+            self._msg(f"🏆 {biome['boss_nom']} est vaincu ! Biome terminé !")
+            self._msg(f"🎁 Récompense : {biome['recompense']} !")
+        else:
+            quete_finie = self.campaign.combat_victoire(biome_id, "")
+            if quete_finie:
+                biome = self.campaign.biome_par_id(biome_id)
+                self._msg(f"✅ Quête terminée : {biome['quete']['nom']} !")
+        self.biome_combat_en_cours = None
+
+    # ------------------------------------------------------------------
     def etat(self) -> dict:
         """État complet sérialisé pour le frontend."""
         combat_dict = None
@@ -408,5 +493,6 @@ class SessionJeu:
             },
             "combat": combat_dict,
             "donjon": donjon_dict,
+            "campagne": self.campaign.etat_global(),
             "messages": list(self.messages),
         }

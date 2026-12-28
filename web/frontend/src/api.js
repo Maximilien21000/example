@@ -25,4 +25,8 @@ export const api = {
     request('/inventaire/utiliser', { method: 'POST', body: JSON.stringify({ membre_index, objet_nom }) }),
   rejouer: () => request('/rejouer', { method: 'POST' }),
   fuir: () => request('/fuir', { method: 'POST' }),
+  biomeCombat: (biome_id) =>
+    request('/biome/combat', { method: 'POST', body: JSON.stringify({ biome_id }) }),
+  biomeDonjon: (biome_id) =>
+    request('/biome/donjon', { method: 'POST', body: JSON.stringify({ biome_id }) }),
 }
