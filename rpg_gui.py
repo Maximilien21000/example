@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 RPG RuneQuest — Interface graphique (tkinter)
-Lancez avec: python3 rpg_gui.py
+Équipe de 3 personnages. Lancez avec: python3 rpg_gui.py
 """
 
 import tkinter as tk
@@ -10,8 +10,8 @@ from tkinter import ttk, messagebox, scrolledtext
 import random
 
 from rpg_runequest import (
-    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Arme, Sortilege, Personnage,
-    Combat, Donjon, Salle, creer_personnage, creer_monstre,
+    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage,
+    Combat, Donjon, creer_personnage, creer_monstre,
     ouvrir_coffre, defuser_piege,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
@@ -31,15 +31,18 @@ COULEURS = {
 class RPGApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("RPG RuneQuest")
-        self.geometry("900x650")
+        self.title("RPG RuneQuest — Équipe de 3")
+        self.geometry("960x700")
         self.configure(bg=COULEURS["fond"])
 
-        self.hero: Personnage | None = None
+        self.equipe: list[Personnage] = []
         self.ennemis: list[Personnage] = []
         self.combat: Combat | None = None
         self.donjon: Donjon | None = None
-        self.donjon_combat = False  # le combat en cours appartient-il au donjon ?
+        self.donjon_combat = False
+        self.heros_a_jouer: list[Personnage] = []  # file des héros de la manche
+        self._actions_courantes = []
+        self._cibles_courantes = []
 
         self._style()
         self._accueil()
@@ -62,111 +65,68 @@ class RPGApp(tk.Tk):
                         background=COULEURS["vert"])
 
     # ------------------------------------------------------------------
-    # ÉCRAN D'ACCUEIL / CRÉATION
+    # CRÉATION DE L'ÉQUIPE (3 membres)
     # ------------------------------------------------------------------
     def _accueil(self):
         self._clear()
         conteneur = tk.Frame(self, bg=COULEURS["fond"])
-        conteneur.pack(fill="both", expand=True, padx=40, pady=40)
+        conteneur.pack(fill="both", expand=True, padx=30, pady=20)
 
         ttk.Label(conteneur, text="RPG RUNEQUEST",
-                  style="Titre.TLabel").pack(pady=(20, 5))
-        ttk.Label(conteneur, text="Jeu de rôle au tour par tour",
-                  style="TLabel").pack(pady=(0, 30))
+                  style="Titre.TLabel").pack(pady=(5, 2))
+        ttk.Label(conteneur, text="Formez votre équipe de 3 aventuriers",
+                  style="TLabel").pack(pady=(0, 15))
 
-        form = ttk.Frame(conteneur)
-        form.pack(pady=10)
+        self.ents_nom = []
+        self.cbs_classe = []
+        # Suggestions : Guerrier, Prêtre, Mage
+        suggestions = [Classes.GUERRIER, Classes.PRETRE, Classes.MAGE]
+        classes = list(MODIFICATEURS_CLASSE.keys())
 
-        ttk.Label(form, text="Nom :").grid(row=0, column=0, sticky="w", pady=5)
-        self.ent_nom = ttk.Entry(form, width=25)
-        self.ent_nom.grid(row=0, column=1, pady=5, padx=5)
-        self.ent_nom.insert(0, "Aventurier")
+        for i in range(3):
+            bloc = ttk.LabelFrame(conteneur, text=f"Membre {i + 1}")
+            bloc.pack(fill="x", pady=5)
+            ttk.Label(bloc, text="Nom :").grid(row=0, column=0, sticky="w", padx=5, pady=5)
+            ent = ttk.Entry(bloc, width=20)
+            ent.grid(row=0, column=1, padx=5, pady=5)
+            ent.insert(0, f"Aventurier{i + 1}")
+            ttk.Label(bloc, text="Classe :").grid(row=0, column=2, sticky="w", padx=5)
+            cb = ttk.Combobox(bloc, values=classes, state="readonly", width=15)
+            cb.set(suggestions[i])
+            cb.grid(row=0, column=3, padx=5, pady=5)
+            self.ents_nom.append(ent)
+            self.cbs_classe.append(cb)
 
-        ttk.Label(form, text="Classe :").grid(row=1, column=0, sticky="w", pady=5)
-        self.cb_classe = ttk.Combobox(
-            form, values=list(MODIFICATEURS_CLASSE.keys()),
-            state="readonly", width=22)
-        self.cb_classe.current(0)
-        self.cb_classe.grid(row=1, column=1, pady=5, padx=5)
+        ttk.Button(conteneur, text="Former l'équipe !",
+                   command=self._former_equipe).pack(pady=15)
 
-        ttk.Button(conteneur, text="Créer mon personnage",
-                   command=self._creer_hero).pack(pady=20)
-
-        ttk.Label(conteneur, text="Faites des rolls 3D6 pour vos caractéristiques!",
-                  style="TLabel").pack(pady=10)
-
-    def _creer_hero(self):
-        nom = self.ent_nom.get().strip() or "Aventurier"
-        classe = self.cb_classe.get()
-        self.hero = creer_personnage(nom, classe)
+    def _former_equipe(self):
+        self.equipe = []
+        for i in range(3):
+            nom = self.ents_nom[i].get().strip() or f"Aventurier{i + 1}"
+            classe = self.cbs_classe[i].get()
+            self.equipe.append(creer_personnage(nom, classe))
         self._fiche()
 
     # ------------------------------------------------------------------
-    # FICHE DE PERSONNAGE
+    # FICHE D'ÉQUIPE
     # ------------------------------------------------------------------
     def _fiche(self):
         self._clear()
         self.donjon = None
         self.donjon_combat = False
-        p = self.hero
 
-        principal = ttk.Frame(self, padding=15)
+        principal = ttk.Frame(self, padding=10)
         principal.pack(fill="both", expand=True)
-
-        ttk.Label(principal, text=f"{p.nom} — {p.classe} — Niveau {p.niveau}",
-                  style="Titre.TLabel").pack(anchor="w")
-
-        # Caractéristiques
-        car = ttk.Frame(principal)
-        car.pack(fill="x", pady=10)
-        for i, (nom, val) in enumerate([
-            ("FOR", p.FOR), ("CON", p.CON), ("SIZ", p.SIZ), ("DEX", p.DEX),
-            ("INT", p.INT), ("POW", p.POW), ("CHA", p.CHA),
-        ]):
-            ttk.Label(car, text=nom, style="Header.TLabel").grid(
-                row=0, column=i * 2, padx=(10, 2))
-            ttk.Label(car, text=str(val)).grid(row=0, column=i * 2 + 1)
-
-        # PV / MP / XP
-        stats = ttk.Frame(principal)
-        stats.pack(fill="x", pady=5)
-        ttk.Label(stats, text=f"PV : {p.PV}/{p.PV_max}").pack(side="left", padx=10)
-        ttk.Label(stats, text=f"MP : {p.MP}/{p.MP_max}").pack(side="left", padx=10)
-        ttk.Label(stats, text=f"Armure : {p.armure}").pack(side="left", padx=10)
-        ttk.Label(stats, text=f"XP : {p.xp}/{p.seuil_niveau()}",
-                  foreground=COULEURS["or"]).pack(side="left", padx=10)
+        ttk.Label(principal, text="Votre équipe", style="Titre.TLabel").pack(anchor="w")
 
         nb = ttk.Notebook(principal)
         nb.pack(fill="both", expand=True, pady=10)
+        for m in self.equipe:
+            onglet = ttk.Frame(nb)
+            nb.add(onglet, text=f"{m.nom} ({m.classe})")
+            self._onglet_membre(onglet, m)
 
-        # Onglet compétences
-        ong_comp = ttk.Frame(nb)
-        nb.add(ong_comp, text="Compétences")
-        tv = ttk.Treeview(ong_comp, columns=("val",), show="tree headings", height=10)
-        tv.heading("#0", text="Compétence")
-        tv.heading("val", text="%")
-        tv.column("val", width=60, anchor="center")
-        for nom, val in sorted(p.competences.items()):
-            tv.insert("", "end", text=nom, values=(val,))
-        tv.pack(fill="both", expand=True, padx=5, pady=5)
-
-        # Onglet équipement
-        ong_eq = ttk.Frame(nb)
-        nb.add(ong_eq, text="Équipement")
-        tv2 = ttk.Treeview(ong_eq, columns=("degats", "comp"), height=6)
-        tv2.heading("#0", text="Arme")
-        tv2.heading("degats", text="Dégâts")
-        tv2.heading("comp", text="Comp %")
-        for arme in p.armes:
-            tv2.insert("", "end", text=arme.nom, values=(arme.degats,
-                          p.competance_arme(arme)))
-        tv2.pack(fill="x", padx=5, pady=5)
-        if p.sortileges:
-            ttk.Label(ong_eq, text="Sortilèges :", style="Header.TLabel").pack(anchor="w", padx=5)
-            for s in p.sortileges:
-                ttk.Label(ong_eq, text=f"  {s.nom} (MP: {s.cout_pow})").pack(anchor="w", padx=15)
-
-        # Boutons
         boutons = ttk.Frame(principal)
         boutons.pack(fill="x", pady=10)
         ttk.Button(boutons, text="⚔ Combat rapide",
@@ -175,15 +135,40 @@ class RPGApp(tk.Tk):
                    command=self._lancer_donjon).pack(side="left", padx=5)
         ttk.Button(boutons, text="Rejouer", command=self._accueil).pack(side="left", padx=5)
 
+    def _onglet_membre(self, parent, p: Personnage):
+        ttk.Label(parent, text=f"Niveau {p.niveau} — XP : {p.xp}/{p.seuil_niveau()}",
+                  style="Header.TLabel").pack(anchor="w", padx=8, pady=5)
+        ttk.Label(parent, text=(
+            f"FOR:{p.FOR}  CON:{p.CON}  SIZ:{p.SIZ}  DEX:{p.DEX}  "
+            f"INT:{p.INT}  POW:{p.POW}  CHA:{p.CHA}")).pack(anchor="w", padx=8)
+        ttk.Label(parent, text=(
+            f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}   Armure : {p.armure}"
+        )).pack(anchor="w", padx=8, pady=5)
+
+        tv = ttk.Treeview(parent, columns=("val",), show="tree headings", height=8)
+        tv.heading("#0", text="Compétence")
+        tv.heading("val", text="%")
+        tv.column("val", width=60, anchor="center")
+        for nom, val in sorted(p.competences.items()):
+            tv.insert("", "end", text=nom, values=(val,))
+        tv.pack(fill="both", expand=True, padx=8, pady=5)
+
+        eq = f"Armes : {', '.join(f'{a.nom} ({a.degats})' for a in p.armes)}"
+        ttk.Label(parent, text=eq).pack(anchor="w", padx=8)
+        if p.sortileges:
+            sorts = ", ".join(f"{s.nom} (MP {s.cout_pow})" for s in p.sortileges)
+            ttk.Label(parent, text=f"Sortilèges : {sorts}").pack(anchor="w", padx=8)
+
     # ------------------------------------------------------------------
-    # COMBAT RAPIDE (bestiaire aléatoire)
+    # COMBAT RAPIDE
     # ------------------------------------------------------------------
     def _combat_rapide(self):
         self.donjon = None
         self.donjon_combat = False
         self.ennemis = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
                         for _ in range(2)]
-        self.combat = Combat([self.hero], self.ennemis)
+        self.combat = Combat(self.equipe, self.ennemis)
+        self.heros_a_jouer = self.combat.heroes_vivants()
         self._ecran_combat()
         self._log("Des monstres surgissent de l'ombre!")
 
@@ -191,15 +176,14 @@ class RPGApp(tk.Tk):
     # DONJON
     # ------------------------------------------------------------------
     def _lancer_donjon(self):
-        self.donjon = Donjon(self.hero.niveau)
+        self.donjon = Donjon(max(h.niveau for h in self.equipe))
         self._etape_donjon()
 
     def _etape_donjon(self):
-        """Affiche ou résout la salle courante du donjon."""
         self._clear()
         if self.donjon.termine():
             messagebox.showinfo("Donjon terminé",
-                                "🎉 DONJON TERMINÉ!\nVous en ressortez vivant et plus fort!")
+                                "🎉 DONJON TERMINÉ!\nVotre équipe en ressort vivante et plus forte!")
             self._fiche()
             return
 
@@ -212,7 +196,6 @@ class RPGApp(tk.Tk):
         ttk.Label(principal, text=salle.description,
                   style="Header.TLabel").pack(anchor="w", pady=10)
 
-        # Journal
         ttk.Label(principal, text="Journal :", style="Header.TLabel").pack(anchor="w")
         self.journal = scrolledtext.ScrolledText(
             principal, height=12, bg=COULEURS["fond"],
@@ -226,54 +209,59 @@ class RPGApp(tk.Tk):
 
         if salle.type in (TYPE_COMBAT, TYPE_BOSS):
             self.ennemis = salle.monstres
-            self.combat = Combat([self.hero], self.ennemis)
+            self.combat = Combat(self.equipe, self.ennemis)
             self.donjon_combat = True
             ttk.Button(actions, text="⚔ Affronter!",
                        command=self._combat_donjon).pack(side="left", padx=5)
             self._log("Des monstres vous attaquent!")
         elif salle.type == TYPE_TREASURE:
             ttk.Button(actions, text="🎁 Ouvrir le coffre",
-                       command=lambda: self._salle_simple(ouvrir_coffre(self.hero))).pack(side="left", padx=5)
+                       command=lambda: self._salle_simple(ouvrir_coffre)).pack(side="left", padx=5)
         elif salle.type == TYPE_PIEGE:
             ttk.Button(actions, text="💣 Désamorcer le piège",
-                       command=lambda: self._salle_simple(defuser_piege(self.hero))).pack(side="left", padx=5)
+                       command=lambda: self._salle_simple(defuser_piege)).pack(side="left", padx=5)
 
         ttk.Button(actions, text="🏃 Quitter le donjon",
                    style="Danger.TButton",
                    command=self._fiche).pack(side="right", padx=5)
 
     def _combat_donjon(self):
+        self.heros_a_jouer = self.combat.heroes_vivants()
         self._ecran_combat()
 
-    def _salle_simple(self, resultat: str):
-        """Résout une salle trésor/piège et affiche le résultat."""
-        self._log(resultat)
-        if self.hero.PV <= 0:
-            messagebox.showinfo("Fin", "Le piège vous a tué... FIN.")
+    def _salle_simple(self, fonction):
+        """Résout une salle trésor/piège pour le meneur (premier vivant)."""
+        vivants = [h for h in self.equipe if h.PV > 0]
+        if not vivants:
             self._fiche()
             return
-        self._choisir_amelioration()
+        self._log(fonction(vivants[0]))
+        if not [h for h in self.equipe if h.PV > 0]:
+            messagebox.showinfo("Fin", "Votre équipe est à terre... FIN.")
+            self._fiche()
+            return
+        for h in self.equipe:
+            self._choisir_amelioration(h)
         self.donjon.avancer()
         self._etape_donjon()
 
     # ------------------------------------------------------------------
-    # ÉCRAN DE COMBAT (partagé combat rapide + donjon)
+    # ÉCRAN DE COMBAT
     # ------------------------------------------------------------------
     def _ecran_combat(self):
         self._clear()
         principal = ttk.Frame(self, padding=10)
         principal.pack(fill="both", expand=True)
 
-        titre = f"Tour {self.combat.tour + 1}"
+        titre = "Combat — Équipe de 3"
         if self.donjon_combat and self.donjon and not self.donjon.termine():
             titre += f" — Donjon salle {self.donjon.index + 1}/{len(self.donjon.salles)}"
         ttk.Label(principal, text=titre, style="Titre.TLabel").pack(anchor="w")
 
-        # Zone de combat : héros à gauche, ennemis à droite
         zone = ttk.Frame(principal)
         zone.pack(fill="both", expand=True, pady=10)
 
-        gauche = ttk.LabelFrame(zone, text="Vos héros")
+        gauche = ttk.LabelFrame(zone, text="Votre équipe")
         gauche.pack(side="left", fill="both", expand=True, padx=5)
         droite = ttk.LabelFrame(zone, text="Ennemis")
         droite.pack(side="right", fill="both", expand=True, padx=5)
@@ -283,33 +271,37 @@ class RPGApp(tk.Tk):
         self.zone_ennemis = ttk.Frame(droite)
         self.zone_ennemis.pack(fill="both", expand=True, padx=5, pady=5)
 
-        # Journal de combat
         ttk.Label(principal, text="Journal :", style="Header.TLabel").pack(anchor="w")
         self.journal = scrolledtext.ScrolledText(
-            principal, height=12, bg=COULEURS["fond"],
+            principal, height=10, bg=COULEURS["fond"],
             fg=COULEURS["texte"], insertbackground=COULEURS["texte"],
             font=("Consolas", 9), wrap="word")
         self.journal.pack(fill="both", expand=True, pady=5)
         self.journal.configure(state="disabled")
 
-        # Contrôles : choix de l'action et de la cible
+        # Contrôles : héros actif, action, cible
         controles = ttk.LabelFrame(principal, text="Votre action")
         controles.pack(fill="x", pady=5)
 
-        ttk.Label(controles, text="Action :").grid(row=0, column=0, sticky="w", padx=5, pady=3)
-        self.cb_action = ttk.Combobox(controles, state="readonly", width=55)
-        self.cb_action.grid(row=0, column=1, padx=5, pady=3, sticky="we")
+        self.lbl_hero_actif = ttk.Label(controles, text="", style="Header.TLabel")
+        self.lbl_hero_actif.grid(row=0, column=0, columnspan=4, sticky="w", padx=5, pady=3)
 
-        ttk.Label(controles, text="Cible :").grid(row=1, column=0, sticky="w", padx=5, pady=3)
+        ttk.Label(controles, text="Action :").grid(row=1, column=0, sticky="w", padx=5, pady=3)
+        self.cb_action = ttk.Combobox(controles, state="readonly", width=50)
+        self.cb_action.grid(row=1, column=1, columnspan=2, padx=5, pady=3, sticky="we")
+        self.cb_action.bind("<<ComboboxSelected>>", self._maj_cibles)
+
+        ttk.Label(controles, text="Cible :").grid(row=2, column=0, sticky="w", padx=5, pady=3)
         self.cb_cible = ttk.Combobox(controles, state="readonly", width=25)
-        self.cb_cible.grid(row=1, column=1, padx=5, pady=3, sticky="w")
+        self.cb_cible.grid(row=2, column=1, padx=5, pady=3, sticky="w")
 
-        ttk.Button(controles, text="▶ Jouer le tour",
-                   command=self._jouer_tour).grid(row=0, column=2, rowspan=2, padx=10)
+        ttk.Button(controles, text="▶ Jouer",
+                   command=self._jouer_tour).grid(row=1, column=3, rowspan=2, padx=10)
         ttk.Button(controles, text="🏃 Fuir",
                    style="Danger.TButton",
-                   command=self._fuir).grid(row=0, column=3, rowspan=2, padx=5)
+                   command=self._fuir).grid(row=2, column=3, padx=5)
         controles.columnconfigure(1, weight=1)
+        controles.columnconfigure(2, weight=1)
 
         self._rafraichir_combat()
         self._maj_controles()
@@ -320,7 +312,8 @@ class RPGApp(tk.Tk):
         for w in self.zone_ennemis.winfo_children():
             w.destroy()
 
-        self._carte_combattant(self.zone_heroes, self.hero, False)
+        for h in self.equipe:
+            self._carte_combattant(self.zone_heroes, h, False)
         for e in self.ennemis:
             self._carte_combattant(self.zone_ennemis, e, True)
 
@@ -350,102 +343,124 @@ class RPGApp(tk.Tk):
         self.journal.see("end")
         self.journal.configure(state="disabled")
 
+    # ------------------------------------------------------------------
+    # CONTRÔLES DE COMBAT
+    # ------------------------------------------------------------------
     def _maj_controles(self):
-        """Met à jour les listes d'actions et de cibles pour le prochain tour."""
-        actions = self.combat.actions_disponibles(self.hero)
-        self.cb_action["values"] = [a["label"] for a in actions]
+        if not self.heros_a_jouer:
+            return
+        hero = self.heros_a_jouer[0]
+        self.lbl_hero_actif.config(text=f"À vous : {hero.nom} ({hero.classe})")
+        self._actions_courantes = self.combat.actions_disponibles(hero)
+        self.cb_action["values"] = [a["label"] for a in self._actions_courantes]
         self.cb_action.current(0)
-        vivants = self.combat.ennemis_vivants()
-        self.cb_cible["values"] = [f"{e.nom} ({e.PV} PV)" for e in vivants]
-        if vivants:
+        self._maj_cibles()
+
+    def _maj_cibles(self, event=None):
+        idx = self.cb_action.current()
+        if idx < 0 or idx >= len(self._actions_courantes):
+            return
+        action = self._actions_courantes[idx]
+        ct = action.get("cible_type")
+        if ct == "ennemi":
+            self._cibles_courantes = self.combat.ennemis_vivants()
+        elif ct == "allié":
+            self._cibles_courantes = self.combat.heroes_vivants()
+        else:
+            self._cibles_courantes = []
+        self.cb_cible["values"] = [f"{p.nom} ({p.PV} PV)" for p in self._cibles_courantes]
+        self.cb_cible.config(state="readonly" if self._cibles_courantes else "disabled")
+        if self._cibles_courantes:
             self.cb_cible.current(0)
 
     def _jouer_tour(self):
-        if not self.combat or self.combat.est_fini():
+        if not self.combat or self.combat.est_fini() or not self.heros_a_jouer:
             return
-        actions = self.combat.actions_disponibles(self.hero)
+        hero = self.heros_a_jouer[0]
         idx = self.cb_action.current()
-        if idx < 0 or idx >= len(actions):
+        if idx < 0 or idx >= len(self._actions_courantes):
             return
-        action = actions[idx]
+        action = self._actions_courantes[idx]
         if not action["disponible"]:
             messagebox.showwarning("Action impossible", "Ressources insuffisantes!")
             return
 
         cible = None
-        if action.get("cible"):
-            vivants = self.combat.ennemis_vivants()
+        if self._cibles_courantes:
             idx_c = self.cb_cible.current()
-            cible = vivants[idx_c] if 0 <= idx_c < len(vivants) else vivants[0]
+            cible = (self._cibles_courantes[idx_c]
+                     if 0 <= idx_c < len(self._cibles_courantes)
+                     else self._cibles_courantes[0])
 
-        niveaux_avant = self.hero.niveau
-        for m in self.combat.jouer_action_hero(self.hero, action, cible):
+        niveaux_avant = {id(h): h.niveau for h in self.equipe}
+        for m in self.combat.jouer_action_hero(hero, action, cible):
             self._log(m)
+        self.heros_a_jouer.pop(0)
 
-        if not self.combat.est_fini():
+        # Tous les héros ont agi : les ennemis ripostent
+        if not self.heros_a_jouer and not self.combat.est_fini():
             for m in self.combat.tour_ennemis():
                 self._log(m)
             self.combat.fin_manche()
+            self.heros_a_jouer = self.combat.heroes_vivants()
 
         self._rafraichir_combat()
-        if not self.combat.est_fini():
-            self._maj_controles()
 
-        if self.hero.niveau > niveaux_avant:
-            self._log(f"★ {self.hero.nom} PASSE AU NIVEAU {self.hero.niveau}! ★")
-            self._choisir_amelioration()
+        for h in self.equipe:
+            if h.niveau > niveaux_avant.get(id(h), h.niveau):
+                self._log(f"★ {h.nom} PASSE AU NIVEAU {h.niveau}! ★")
+                self._choisir_amelioration(h)
 
         if self.combat.est_fini():
             self._log("")
             self._log("=== " + self.combat.resultat() + " ===")
-            if self.hero.PV <= 0:
-                messagebox.showinfo("Défaite", "Vous êtes à terre... FIN.")
+            if not self.combat.heroes_vivants():
+                messagebox.showinfo("Défaite", "Votre équipe est à terre... FIN.")
                 self._fiche()
             elif self.donjon_combat:
-                # Victoire dans une salle de donjon : on avance
                 self.donjon.avancer()
-                self._choisir_amelioration()
+                for h in self.equipe:
+                    self._choisir_amelioration(h)
                 self._etape_donjon()
             else:
                 messagebox.showinfo("Fin du combat", self.combat.resultat())
                 self._fiche()
+        else:
+            self._maj_controles()
 
     def _fuir(self):
-        if messagebox.askyesno("Fuite", "Voulez-vous fuir?"):
-            if self.donjon_combat:
-                self._log("Vous prenez la fuite hors du donjon!")
+        if messagebox.askyesno("Fuite", "Voulez-vous fuir le combat?"):
             self._fiche()
 
     # ------------------------------------------------------------------
     # CHOIX D'AMÉLIORATION (level up)
     # ------------------------------------------------------------------
-    def _choisir_amelioration(self):
-        """Fenêtre de choix d'une compétence à améliorer (+1D6) après un level up."""
-        if self.hero.ameliorations_en_attente <= 0:
+    def _choisir_amelioration(self, hero: Personnage):
+        if hero.ameliorations_en_attente <= 0:
             return
         fen = tk.Toplevel(self)
-        fen.title("Amélioration de compétence")
+        fen.title(f"Amélioration — {hero.nom}")
         fen.configure(bg=COULEURS["fond"])
         fen.resizable(False, False)
 
-        ttk.Label(fen, text=f"★ Niveau {self.hero.niveau} ! ★\n"
+        ttk.Label(fen, text=f"★ {hero.nom} — Niveau {hero.niveau} ! ★\n"
                   "Choisissez une compétence à améliorer (+1D6) :",
                   style="Header.TLabel").pack(pady=12)
 
-        cb = ttk.Combobox(fen, values=sorted(self.hero.competences.keys()),
+        cb = ttk.Combobox(fen, values=sorted(hero.competences.keys()),
                           state="readonly", width=25)
         cb.current(0)
         cb.pack(pady=5)
 
         def valider():
             nom = cb.get()
-            ok, avant, apres = self.hero.choisir_amelioration(nom)
+            ok, avant, apres = hero.choisir_amelioration(nom)
             if ok:
-                self._log(f"★ {nom} améliorée : {avant}% → {apres}% ★")
+                self._log(f"★ {hero.nom} : {nom} {avant}% → {apres}% ★")
             fen.destroy()
             if hasattr(self, "zone_heroes"):
                 self._rafraichir_combat()
-            self._choisir_amelioration()
+            self._choisir_amelioration(hero)
 
         ttk.Button(fen, text="Améliorer", command=valider).pack(pady=12)
 

@@ -470,11 +470,14 @@ class Combat:
         return [p for p in liste if p.PV > 0]
 
     def actions_disponibles(self, hero: Personnage) -> List[Dict[str, Any]]:
-        """Liste les actions que le héros peut choisir à ce tour."""
+        """Liste les actions que le héros peut choisir à ce tour.
+
+        cible_type : "ennemi" (attaques, sorts offensifs), "allié" (soins), None.
+        """
         actions: List[Dict[str, Any]] = []
         for arme in hero.armes:
             actions.append({
-                "type": "attaque", "arme": arme, "cible": True,
+                "type": "attaque", "arme": arme, "cible_type": "ennemi",
                 "label": f"Attaquer : {arme.nom} ({arme.degats}) — comp {hero.competance_arme(arme)}%",
                 "disponible": True,
             })
@@ -484,11 +487,12 @@ class Combat:
             if not dispo:
                 label += " — MP insuffisant"
             actions.append({
-                "type": "sort", "sort": sort, "cible": True,
+                "type": "sort", "sort": sort,
+                "cible_type": "allié" if sort.degats is None else "ennemi",
                 "label": label, "disponible": dispo,
             })
         actions.append({
-            "type": "defendre", "cible": False,
+            "type": "defendre", "cible_type": None,
             "label": "Défendre (+20 Esquive jusqu'au prochain tour)",
             "disponible": True,
         })
@@ -497,34 +501,33 @@ class Combat:
     def ennemis_vivants(self) -> List[Personnage]:
         return self._vivants(self.ennemis)
 
+    def heroes_vivants(self) -> List[Personnage]:
+        return self._vivants(self.heroes)
+
     def jouer_action_hero(self, hero: Personnage, action: Dict[str, Any],
                           cible: Optional[Personnage] = None) -> List[str]:
         """Résout l'action choisie par le héros. Retourne les messages."""
         self.tour += 1
-        messages = [f"\n=== TOUR {self.tour} — {hero.nom} ==="]
+        messages = [f"\n=== {hero.nom} ==="]
         t = action["type"]
         if t == "attaque":
             messages.append(self.attaquer(hero, cible, action["arme"]))
         elif t == "sort":
-            if action["sort"].degats is None:
-                # Sort utilitaire (soins) : ciblé sur le héros
-                messages.append(self.lancer_sort(hero, hero, action["sort"]))
-            else:
-                messages.append(self.lancer_sort(hero, cible, action["sort"]))
+            messages.append(self.lancer_sort(hero, cible, action["sort"]))
         elif t == "defendre":
             hero.defend = True
             messages.append(f"{hero.nom} se défend (+20 Esquive).")
         return messages
 
     def tour_ennemis(self) -> List[str]:
-        """Les ennemis agissent automatiquement (ordre DEX)."""
+        """Les ennemis agissent automatiquement (ordre DEX, cible aléatoire)."""
         messages = []
         for ennemi in sorted(self._vivants(self.ennemis),
                              key=lambda e: e.DEX, reverse=True):
             cibles = self._vivants(self.heroes)
             if not cibles:
                 break
-            cible = cibles[0]
+            cible = random.choice(cibles)
             sorts_offensifs = [s for s in ennemi.sortileges if s.degats]
             if sorts_offensifs and ennemi.MP >= sorts_offensifs[0].cout_pow:
                 messages.append(self.lancer_sort(ennemi, cible, sorts_offensifs[0]))
@@ -665,69 +668,82 @@ def afficher_personnage(p: Personnage):
     print()
 
 
-def menu_creation() -> Personnage:
-    print("\n--- Création de personnage ---")
-    nom = input("Nom: ") or "Aventurier"
-    print("\nClasses disponibles:")
+def menu_equipe() -> List[Personnage]:
+    """Crée une équipe de 3 personnages choisis par le joueur."""
+    print("\n--- Création de votre équipe (3 personnages) ---")
     classes = list(MODIFICATEURS_CLASSE.keys())
-    for i, c in enumerate(classes, 1):
-        print(f"  {i}. {c}")
-    choix = input("Classe (numéro): ")
+    equipe: List[Personnage] = []
+    for i in range(1, 4):
+        print(f"\n--- Membre {i}/3 ---")
+        nom = input("Nom: ") or f"Aventurier{i}"
+        print("Classes : " + ", ".join(f"{j + 1}.{c}" for j, c in enumerate(classes)))
+        choix = input("Classe (numéro): ")
+        try:
+            classe = classes[int(choix) - 1]
+        except (ValueError, IndexError):
+            classe = Classes.GUERRIER
+        membre = creer_personnage(nom, classe)
+        equipe.append(membre)
+        afficher_personnage(membre)
+    return equipe
+
+
+def _choisir_cible(liste: List[Personnage], type_: str) -> Personnage:
+    if len(liste) == 1:
+        return liste[0]
+    print(f"Cibles ({type_}) :")
+    for i, p in enumerate(liste, 1):
+        print(f"  {i}. {p.nom} ({p.PV} PV)")
+    choix = input("Cible (numéro): ")
     try:
-        classe = classes[int(choix) - 1]
+        return liste[int(choix) - 1]
     except (ValueError, IndexError):
-        classe = Classes.GUERRIER
-    return creer_personnage(nom, classe)
+        return liste[0]
 
 
 def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage]):
     combat = Combat(heroes, ennemis)
-    hero = heroes[0]
     print("\n" + "!"*50)
     print("  COMBAT!")
     print("!"*50)
 
     while not combat.est_fini():
-        print("\n--- Héros ---")
-        print(f"  {hero.nom}: {hero.PV}/{hero.PV_max} PV   MP {hero.MP}/{hero.MP_max}")
+        print("\n--- Équipe ---")
+        for h in heroes:
+            etat = " [À TERRE]" if h.PV <= 0 else ""
+            print(f"  {h.nom} ({h.classe}) : {h.PV}/{h.PV_max} PV  MP {h.MP}/{h.MP_max}{etat}")
         print("--- Ennemis ---")
         for e in ennemis:
             etat = " [À TERRE]" if e.PV <= 0 else ""
             print(f"  {e.nom}: {e.PV}/{e.PV_max} PV{etat}")
 
-        # Choix de l'action parmi les compétences disponibles
-        actions = combat.actions_disponibles(hero)
-        print("\nActions disponibles:")
-        for i, a in enumerate(actions, 1):
-            print(f"  {i}. {a['label']}")
-        choix = input("Action (numéro): ")
-        try:
-            action = actions[int(choix) - 1]
-        except (ValueError, IndexError):
-            print("Choix invalide.")
-            continue
-        if not action["disponible"]:
-            print("Action impossible (ressources insuffisantes).")
-            continue
+        # Chaque héros vivant choisit son action à tour de rôle
+        for hero in combat.heroes_vivants():
+            if combat.est_fini():
+                break
+            print(f"\n--- {hero.nom} agit ---")
+            actions = combat.actions_disponibles(hero)
+            for i, a in enumerate(actions, 1):
+                print(f"  {i}. {a['label']}")
+            choix = input("Action (numéro): ")
+            try:
+                action = actions[int(choix) - 1]
+            except (ValueError, IndexError):
+                print("Choix invalide.")
+                continue
+            if not action["disponible"]:
+                print("Action impossible (ressources insuffisantes).")
+                continue
 
-        # Choix de la cible si nécessaire
-        cible = None
-        if action.get("cible"):
-            vivants = combat.ennemis_vivants()
-            if len(vivants) == 1:
-                cible = vivants[0]
-            else:
-                print("Cibles:")
-                for i, e in enumerate(vivants, 1):
-                    print(f"  {i}. {e.nom} ({e.PV} PV)")
-                choix_c = input("Cible (numéro): ")
-                try:
-                    cible = vivants[int(choix_c) - 1]
-                except (ValueError, IndexError):
-                    cible = vivants[0]
+            cible = None
+            ct = action.get("cible_type")
+            if ct == "ennemi":
+                cible = _choisir_cible(combat.ennemis_vivants(), "ennemi")
+            elif ct == "allié":
+                cible = _choisir_cible(combat.heroes_vivants(), "allié")
 
-        for msg in combat.jouer_action_hero(hero, action, cible):
-            print(msg)
+            for msg in combat.jouer_action_hero(hero, action, cible):
+                print(msg)
 
         if combat.est_fini():
             break
@@ -738,7 +754,7 @@ def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage]):
         combat.fin_manche()
 
         if not combat.est_fini():
-            input("\nEntrée pour le tour suivant...")
+            input("\nEntrée pour le round suivant...")
 
     print("\n" + "="*50)
     print(f"  {combat.resultat()}")
@@ -748,7 +764,7 @@ def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage]):
 def choisir_ameliorations_interactif(hero: Personnage):
     """Fait choisir au joueur les compétences à améliorer (niveau up en attente)."""
     while hero.ameliorations_en_attente > 0:
-        print(f"\n★ NIVEAU {hero.niveau} ! Choisissez une compétence à améliorer (+1D6) ★")
+        print(f"\n★ {hero.nom} NIVEAU {hero.niveau} ! Choisissez une compétence à améliorer (+1D6) ★")
         comps = sorted(hero.competences.items())
         for i, (nom_c, val_c) in enumerate(comps, 1):
             print(f"  {i}. {nom_c} : {val_c}%")
@@ -762,69 +778,79 @@ def choisir_ameliorations_interactif(hero: Personnage):
             print(f"{nom_choisi} : {avant}% → {apres}%")
 
 
-def explorer_donjon(hero: Personnage):
-    """Parcourt un donjon salle par salle : combats, trésors, pièges, boss final."""
-    donjon = Donjon(hero.niveau)
+def _premier_vivant(equipe: List[Personnage]) -> Optional[Personnage]:
+    vivants = [h for h in equipe if h.PV > 0]
+    return vivants[0] if vivants else None
+
+
+def explorer_donjon(equipe: List[Personnage]):
+    """Parcourt un donjon salle par salle avec toute l'équipe."""
+    donjon = Donjon(max(h.niveau for h in equipe))
     print(f"\n🗝 Vous entrez dans un donjon de {len(donjon.salles)} salles!")
     while not donjon.termine():
         salle = donjon.salle_courante()
         print(f"\n{'='*50}\n  SALLE {donjon.index + 1}/{len(donjon.salles)} — {salle.description}\n{'='*50}")
         if salle.type in (TYPE_COMBAT, TYPE_BOSS):
-            combat_interactif([hero], salle.monstres)
-        elif salle.type == TYPE_TREASURE:
-            print(ouvrir_coffre(hero))
-        elif salle.type == TYPE_PIEGE:
-            print(defuser_piege(hero))
-        if hero.PV <= 0:
-            print("\nVous êtes à terre... Les ténèbres du donjon vous engloutissent. FIN.")
+            combat_interactif(equipe, salle.monstres)
+        else:
+            meneur = _premier_vivant(equipe)
+            if meneur is None:
+                break
+            if salle.type == TYPE_TREASURE:
+                print(ouvrir_coffre(menteur))
+            elif salle.type == TYPE_PIEGE:
+                print(defuser_piege(menteur))
+        if _premier_vivant(equipe) is None:
+            print("\nVotre équipe est à terre... Les ténèbres du donjon vous engloutissent. FIN.")
             return
-        choisir_ameliorations_interactif(hero)
+        for h in equipe:
+            choisir_ameliorations_interactif(h)
         donjon.avancer()
         if not donjon.termine():
             input("Entrée pour la salle suivante...")
-    print("\n🎉 DONJON TERMINÉ! Vous en ressortez vivant et plus fort!")
+    print("\n🎉 DONJON TERMINÉ! Vous en ressortez vivants et plus forts!")
 
 
 def main():
     print("Bienvenue dans le RPG RuneQuest!")
 
     while True:
-        print("\n1. Nouvelle partie")
+        print("\n1. Nouvelle équipe")
         print("2. Charger une partie")
         print("3. Quitter")
         choix = input("Choix: ")
 
         if choix == "1":
-            hero = menu_creation()
-            afficher_personnage(hero)
+            equipe = menu_equipe()
 
             print("\n1. Combat rapide (bestiaire aléatoire)")
             print("2. Explorer un donjon")
             mode = input("Choix: ")
 
             if mode == "2":
-                explorer_donjon(hero)
+                explorer_donjon(equipe)
             else:
                 monos = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
                          for _ in range(2)]
                 print(f"\nDes monstres surgissent: {', '.join(m.nom for m in monos)}!")
-                combat_interactif([hero], monos)
+                combat_interactif(equipe, monos)
 
-            choisir_ameliorations_interactif(hero)
+            for h in equipe:
+                choisir_ameliorations_interactif(h)
 
             if input("\nSauvegarder? (o/n): ").lower() == "o":
-                sauvegarder({"hero": hero.to_dict(), "victories": 1})
+                sauvegarder({"equipe": [h.to_dict() for h in equipe]})
 
         elif choix == "2":
             data = charger()
-            if data and "hero" in data:
-                hero = Personnage.from_dict(data["hero"])
-                afficher_personnage(hero)
-                print(f"Victoires: {data.get('victories', 0)}")
+            if data and "equipe" in data:
+                equipe = [Personnage.from_dict(d) for d in data["equipe"]]
+                for h in equipe:
+                    afficher_personnage(h)
             input("\nEntrée pour continuer...")
 
         elif choix == "3":
-            print("Au revoir, aventurier!")
+            print("Au revoir, aventuriers!")
             break
         else:
             print("Choix invalide.")
