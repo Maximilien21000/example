@@ -6,9 +6,21 @@ Jouez avec une **équipe de 3 personnages** que vous choisissez.
 ## Versions
 
 - **`rpg_runequest.py`** — version texte (terminal)
-- **`rpg_gui.py`** — version graphique (tkinter, inclus dans Python)
-- **`rpg_icons.py`** — icônes dessinées sur Canvas (7 classes + 6 monstres,
-  aucune image externe nécessaire)
+- **`rpg_gui.py`** — version graphique tkinter (bibliothèque standard)
+- **`rpg_qt.py`** — version graphique **Qt / PySide6** (plus moderne)
+- **`rpg_qt_icons.py`** — icônes Qt dessinées avec QPainter
+- **`rpg_icons.py`** — icônes tkinter dessinées sur Canvas
+
+### Version Qt (recommandée)
+
+```bash
+pip install PySide6
+python3 rpg_qt.py
+```
+
+Interface sombre avec widgets Qt, **carte de bataille** (arène en pavés, héros
+à gauche, monstres à droite, icônes + barres de PV), **carte de donjon**
+(pictogrammes de salles), onglets de fiche d'équipe et dialogues de level up.
 
 ## Fonctionnalités
 

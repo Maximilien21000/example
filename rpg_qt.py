@@ -1,0 +1,684 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+RPG RuneQuest — Interface graphique Qt (PySide6)
+Équipe de 3 personnages, carte de bataille et carte de donjon avec icônes.
+Lancez avec: python3 rpg_qt.py
+Nécessite: pip install PySide6
+"""
+from __future__ import annotations
+
+
+import sys
+import random
+
+try:
+    from PySide6.QtWidgets import (
+        QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+        QLabel, QPushButton, QComboBox, QTabWidget, QFormLayout, QGroupBox,
+        QLineEdit, QMessageBox, QStackedWidget, QPlainTextEdit, QDialog,
+        QDialogButtonBox, QListWidget, QListWidgetItem, QSizePolicy,
+    )
+    from PySide6.QtCore import Qt, QRectF, QPointF
+    from PySide6.QtGui import QPainter, QColor, QPen, QFont, QPolygonF
+except ImportError:
+    sys.exit("PySide6 est requis : installez-le avec `pip install PySide6`.")
+
+from rpg_runequest import (
+    Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage,
+    Combat, Donjon, creer_personnage, creer_monstre,
+    ouvrir_coffre, defuser_piege,
+    TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
+)
+from rpg_qt_icons import peindre_iconne, icone_pour_personnage
+
+
+COULEURS = {
+    "fond": "#1a1a2e", "panneau": "#16213e", "texte": "#eaeaea",
+    "accent": "#e94560", "vert": "#2ecc71", "rouge": "#e74c3c", "or": "#f1c40f",
+}
+
+STYLESHEET = f"""
+QMainWindow, QDialog {{ background: {COULEURS['fond']}; }}
+QWidget {{ color: {COULEURS['texte']}; font-family: 'Segoe UI'; font-size: 10pt; }}
+QGroupBox {{ border: 1px solid #3a2f4a; border-radius: 6px; margin-top: 8px;
+             padding-top: 8px; font-weight: bold; color: {COULEURS['or']}; }}
+QGroupBox::title {{ suborigin: margin; left: 8px; padding: 0 4px; }}
+QPushButton {{ background: #2a3a5a; border: 1px solid #4a5a7a; border-radius: 4px;
+               padding: 6px 14px; }}
+QPushButton:hover {{ background: #3a4a6a; }}
+QPushButton#danger {{ color: {COULEURS['rouge']}; }}
+QLineEdit, QComboBox {{ background: {COULEURS['fond']}; border: 1px solid #3a2f4a;
+                        border-radius: 4px; padding: 4px; }}
+QTabWidget::pane {{ border: 1px solid #3a2f4a; }}
+QTabBar::tab {{ background: {COULEURS['panneau']}; padding: 6px 12px; }}
+QTabBar::tab:selected {{ background: #2a3a5a; color: {COULEURS['or']}; }}
+QPlainTextEdit {{ background: {COULEURS['fond']}; border: 1px solid #3a2f4a;
+                  font-family: 'Consolas'; font-size: 9pt; }}
+QLabel#titre {{ font-size: 20pt; font-weight: bold; color: {COULEURS['accent']}; }}
+QLabel#header {{ font-size: 12pt; font-weight: bold; color: {COULEURS['or']}; }}
+"""
+
+
+# ============================================================================
+# WIDGETS CUSTOM : icônes, carte de bataille, carte de donjon
+# ============================================================================
+
+class IconWidget(QWidget):
+    """Widget affichant l'icône d'un personnage ou d'un monstre."""
+
+    def __init__(self, nom: str = "", taille: int = 56, parent=None):
+        super().__init__(parent)
+        self.nom = nom
+        self.taille = taille
+        self.setFixedSize(taille, taille)
+
+    def set_nom(self, nom: str):
+        self.nom = nom
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        peindre_iconne(p, self.nom, QRectF(0, 0, self.width(), self.height()))
+
+
+class BattleWidget(QWidget):
+    """Carte de bataille : arène en pavés, héros à gauche, monstres à droite."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.equipe: list[Personnage] = []
+        self.ennemis: list[Personnage] = []
+        self.setMinimumHeight(200)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def set_combattants(self, equipe, ennemis):
+        self.equipe = equipe
+        self.ennemis = ennemis
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), QColor("#2a2138"))
+        p.setPen(QPen(QColor("#3a2f4a"), 1))
+        for row in range(0, h, 34):
+            offset = 36 if (row // 34) % 2 else 0
+            for col in range(-72, w, 72):
+                p.drawRect(QRectF(col + offset, row, 68, 30))
+        p.setPen(QPen(QColor("#4a3f5a"), 2))
+        p.drawLine(QPointF(w / 2, 8), QPointF(w / 2, h - 8))
+        self._placers(p, self.equipe, "hero", w, h)
+        self._placers(p, self.ennemis, "monstre", w, h)
+
+    def _placers(self, p: QPainter, liste, cote: str, w: int, h: int):
+        n = len(liste)
+        if n == 0:
+            return
+        pas = min(64, h / n)
+        marge = (h - pas * n) / 2
+        hero_cote = cote == "hero"
+        mode = "normal" if pas >= 40 else ("compact" if pas >= 28 else "mini")
+        for i, pers in enumerate(liste):
+            mort = pers.PV <= 0
+            if mode == "normal":
+                taille = min(40, int(pas * 0.6))
+                bloc_h = max(taille, 36)
+            elif mode == "compact":
+                taille = min(40, int(pas * 0.6))
+                bloc_h = max(taille, 26)
+            else:
+                taille = max(8, min(24, int(pas * 0.6)))
+                bloc_h = max(taille, 12)
+            cellule_haut = marge + i * pas
+            haut = cellule_haut + (pas - bloc_h) / 2
+            y = haut + taille / 2
+            if hero_cote:
+                x_ic, x_tx = 46, 74
+                align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+                align_right = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            else:
+                x_ic, x_tx = w - 46, w - 74
+                align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+                align_right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+            peindre_iconne(p, icone_pour_personnage(pers),
+                           QRectF(x_ic - taille / 2, haut, taille, taille))
+            if mort:
+                r = max(6, taille / 2 - 4)
+                p.setPen(QPen(QColor(COULEURS["rouge"]), 3))
+                p.drawLine(QPointF(x_ic - r, y - r), QPointF(x_ic + r, y + r))
+                p.drawLine(QPointF(x_ic - r, y + r), QPointF(x_ic + r, y - r))
+            couleur = COULEURS["rouge"] if cote == "monstre" else COULEURS["vert"]
+            if mort:
+                couleur = "#888888"
+            # Nom
+            p.setPen(QColor(couleur))
+            font = QFont("Segoe UI", 9, QFont.Weight.Bold)
+            p.setFont(font)
+            zone_nom = QRectF(x_tx if hero_cote else x_tx - 200, haut, 200, 14)
+            p.drawText(zone_nom, align, pers.nom)
+            if mode == "mini":
+                continue
+            by = haut + 16
+            if mort:
+                p.setPen(QColor(COULEURS["rouge"]))
+                p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+                p.drawText(QRectF(x_tx if hero_cote else x_tx - 200, by, 200, 12),
+                           align, "À TERRE")
+                continue
+            # Barre de PV
+            bw = 80
+            ratio = max(0, pers.PV) / pers.PV_max
+            x0 = x_tx if hero_cote else x_tx - bw
+            p.setPen(QPen(QColor("#555566"), 1))
+            p.setBrush(QColor("#1a1a2e"))
+            p.drawRect(QRectF(x0, by, bw, 7))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(COULEURS["vert"] if hero_cote else COULEURS["rouge"]))
+            p.drawRect(QRectF(x0 + 1, by + 1, (bw - 2) * ratio, 5))
+            if mode == "normal":
+                p.setPen(QColor(COULEURS["texte"]))
+                p.setFont(QFont("Segoe UI", 8))
+                p.drawText(QRectF(x_tx if hero_cote else x_tx - 200, by + 10, 200, 12),
+                           align_right, f"{pers.PV}/{pers.PV_max} PV  MP {pers.MP}")
+
+
+class DungeonMapWidget(QWidget):
+    """Bandeau des salles du donjon avec pictogrammes et position courante."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.donjon: Donjon | None = None
+        self.setFixedHeight(64)
+
+    def set_donjon(self, donjon: Donjon):
+        self.donjon = donjon
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.donjon:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(COULEURS["fond"]))
+        salles = self.donjon.salles
+        n = len(salles)
+        w = self.width()
+        pas = w / (n + 1)
+        y = 32
+        for i, s in enumerate(salles):
+            x = pas * (i + 1)
+            courante = i == self.donjon.index
+            faite = i < self.donjon.index
+            couleur = COULEURS["or"] if courante else (
+                COULEURS["vert"] if faite else "#555566")
+            rayon = 15 if courante else 11
+            if i < n - 1:
+                p.setPen(QPen(QColor("#555566"), 2))
+                p.drawLine(QPointF(x + rayon, y), QPointF(pas * (i + 2) - rayon, y))
+            p.setPen(QPen(QColor("#1a1a2e"), 2))
+            p.setBrush(QColor(couleur))
+            p.drawEllipse(QRectF(x - rayon, y - rayon, 2 * rayon, 2 * rayon))
+            self._icone_salle(p, s.type, x, y, 8 if courante else 6,
+                              "#1a1a2e" if courante else COULEURS["texte"])
+        p.setPen(QColor(COULEURS["texte"]))
+        p.setFont(QFont("Segoe UI", 9))
+        p.drawText(QRectF(8, 4, 200, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                   f"Salle {self.donjon.index + 1}/{n}")
+
+    def _icone_salle(self, p: QPainter, type_salle: str, x: float, y: float,
+                     r: float, couleur: str):
+        p.setPen(QPen(QColor(couleur), 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if type_salle == TYPE_COMBAT:
+            p.drawLine(QPointF(x - r, y - r), QPointF(x + r, y + r))
+            p.drawLine(QPointF(x - r, y + r), QPointF(x + r, y - r))
+        elif type_salle == TYPE_TREASURE:
+            p.drawRect(QRectF(x - r, y - r / 2, 2 * r, 1.5 * r))
+            p.drawLine(QPointF(x - r, y - r / 2), QPointF(x + r, y - r / 2))
+        elif type_salle == TYPE_PIEGE:
+            poly = QPolygonF([QPointF(x, y - r), QPointF(x - r, y + r),
+                              QPointF(x + r, y + r)])
+            p.drawPolygon(poly)
+            p.drawText(QRectF(x - 4, y - 2, 8, 10), Qt.AlignmentFlag.AlignCenter, "!")
+        else:  # boss : couronne
+            poly = QPolygonF([
+                QPointF(x - r, y + r / 2), QPointF(x - r, y - r / 2),
+                QPointF(x - r / 2, y), QPointF(x, y - r),
+                QPointF(x + r / 2, y), QPointF(x + r, y - r / 2),
+                QPointF(x + r, y + r / 2)])
+            p.drawPolygon(poly)
+
+
+# ============================================================================
+# FENÊTRE PRINCIPALE
+# ============================================================================
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("RPG RuneQuest — Équipe de 3 (Qt)")
+        self.resize(960, 700)
+
+        self.equipe: list[Personnage] = []
+        self.ennemis: list[Personnage] = []
+        self.combat: Combat | None = None
+        self.donjon: Donjon | None = None
+        self.donjon_combat = False
+        self.heros_a_jouer: list[Personnage] = []
+        self._actions_courantes = []
+        self._cibles_courantes = []
+
+        self.stack = QStackedWidget()
+        self.setCentralWidget(self.stack)
+        self._page_creation()
+        self._page_fiche()
+        self._page_combat()
+        self._page_donjon()
+        self.stack.setCurrentWidget(self.page_creation)
+
+    # ------------------------------------------------------------------
+    # CRÉATION DE L'ÉQUIPE
+    # ------------------------------------------------------------------
+    def _page_creation(self):
+        self.page_creation = QWidget()
+        lay = QVBoxLayout(self.page_creation)
+        lay.setContentsMargins(30, 20, 30, 20)
+
+        titre = QLabel("RPG RUNEQUEST")
+        titre.setObjectName("titre")
+        titre.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(titre)
+        sous = QLabel("Formez votre équipe de 3 aventuriers")
+        sous.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(sous)
+
+        classes = list(MODIFICATEURS_CLASSE.keys())
+        suggestions = [Classes.GUERRIER, Classes.PRETRE, Classes.MAGE]
+        self.ents_nom: list[QLineEdit] = []
+        self.cbs_classe: list[QComboBox] = []
+        for i in range(3):
+            groupe = QGroupBox(f"Membre {i + 1}")
+            form = QFormLayout(groupe)
+            ent = QLineEdit(f"Aventurier{i + 1}")
+            cb = QComboBox()
+            cb.addItems(classes)
+            cb.setCurrentText(suggestions[i])
+            form.addRow("Nom :", ent)
+            form.addRow("Classe :", cb)
+            lay.addWidget(groupe)
+            self.ents_nom.append(ent)
+            self.cbs_classe.append(cb)
+
+        btn = QPushButton("Former l'équipe !")
+        btn.clicked.connect(self._former_equipe)
+        lay.addWidget(btn)
+        lay.addStretch()
+        self.stack.addWidget(self.page_creation)
+
+    def _former_equipe(self):
+        self.equipe = []
+        for i in range(3):
+            nom = self.ents_nom[i].text().strip() or f"Aventurier{i + 1}"
+            self.equipe.append(creer_personnage(nom, self.cbs_classe[i].currentText()))
+        self._montrer_fiche()
+
+    # ------------------------------------------------------------------
+    # FICHE D'ÉQUIPE
+    # ------------------------------------------------------------------
+    def _page_fiche(self):
+        self.page_fiche = QWidget()
+        lay = QVBoxLayout(self.page_fiche)
+        titre = QLabel("Votre équipe")
+        titre.setObjectName("titre")
+        lay.addWidget(titre)
+        self.tabs_fiche = QTabWidget()
+        lay.addWidget(self.tabs_fiche)
+        boutons = QHBoxLayout()
+        b_combat = QPushButton("⚔ Combat rapide")
+        b_combat.clicked.connect(self._combat_rapide)
+        b_donjon = QPushButton("🗝 Explorer un donjon")
+        b_donjon.clicked.connect(self._lancer_donjon)
+        b_rejouer = QPushButton("Rejouer")
+        b_rejouer.clicked.connect(self._montrer_creation)
+        boutons.addWidget(b_combat)
+        boutons.addWidget(b_donjon)
+        boutons.addWidget(b_rejouer)
+        lay.addLayout(boutons)
+        self.stack.addWidget(self.page_fiche)
+
+    def _montrer_creation(self):
+        self.stack.setCurrentWidget(self.page_creation)
+
+    def _montrer_fiche(self):
+        self.donjon = None
+        self.donjon_combat = False
+        while self.tabs_fiche.count():
+            self.tabs_fiche.removeTab(0)
+        for m in self.equipe:
+            onglet = self._onglet_membre(m)
+            self.tabs_fiche.addTab(onglet, f"{m.nom} ({m.classe})")
+        self.stack.setCurrentWidget(self.page_fiche)
+
+    def _onglet_membre(self, p: Personnage) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        haut = QHBoxLayout()
+        icone = IconWidget(icone_pour_personnage(p), 56)
+        haut.addWidget(icone)
+        infos = QVBoxLayout()
+        l_nom = QLabel(f"{p.nom} — Niveau {p.niveau}")
+        l_nom.setObjectName("header")
+        infos.addWidget(l_nom)
+        infos.addWidget(QLabel(f"XP : {p.xp}/{p.seuil_niveau()}"))
+        infos.addWidget(QLabel(
+            f"FOR:{p.FOR} CON:{p.CON} SIZ:{p.SIZ} DEX:{p.DEX} "
+            f"INT:{p.INT} POW:{p.POW} CHA:{p.CHA}"))
+        infos.addWidget(QLabel(
+            f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}   Armure : {p.armure}"))
+        haut.addLayout(infos)
+        lay.addLayout(haut)
+        liste = QListWidget()
+        for nom, val in sorted(p.competences.items()):
+            liste.addItem(QListWidgetItem(f"{nom} : {val}%"))
+        lay.addWidget(liste)
+        armes = ", ".join(f"{a.nom} ({a.degats})" for a in p.armes)
+        lay.addWidget(QLabel(f"Armes : {armes}"))
+        if p.sortileges:
+            sorts = ", ".join(f"{s.nom} (MP {s.cout_pow})" for s in p.sortileges)
+            lay.addWidget(QLabel(f"Sortilèges : {sorts}"))
+        return w
+
+    # ------------------------------------------------------------------
+    # COMBAT RAPIDE
+    # ------------------------------------------------------------------
+    def _combat_rapide(self):
+        self.donjon = None
+        self.donjon_combat = False
+        self.ennemis = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
+                        for _ in range(2)]
+        self.combat = Combat(self.equipe, self.ennemis)
+        self.heros_a_jouer = self.combat.heroes_vivants()
+        self.battle.set_combattants(self.equipe, self.ennemis)
+        self._journal_vider()
+        self._log("Des monstres surgissent de l'ombre!")
+        self.stack.setCurrentWidget(self.page_combat)
+        self._maj_controles()
+
+    # ------------------------------------------------------------------
+    # DONJON
+    # ------------------------------------------------------------------
+    def _lancer_donjon(self):
+        self.donjon = Donjon(max(h.niveau for h in self.equipe))
+        self._montrer_donjon()
+
+    def _page_donjon(self):
+        self.page_donjon = QWidget()
+        lay = QVBoxLayout(self.page_donjon)
+        self.map_donjon = DungeonMapWidget()
+        lay.addWidget(self.map_donjon)
+        self.lbl_salle = QLabel()
+        self.lbl_salle.setObjectName("header")
+        lay.addWidget(self.lbl_salle)
+        self.journal_donjon = QPlainTextEdit()
+        self.journal_donjon.setReadOnly(True)
+        lay.addWidget(self.journal_donjon)
+        self.boutons_donjon = QHBoxLayout()
+        lay.addLayout(self.boutons_donjon)
+        self.stack.addWidget(self.page_donjon)
+
+    def _montrer_donjon(self):
+        if self.donjon.termine():
+            QMessageBox.information(self, "Donjon terminé",
+                                    "🎉 DONJON TERMINÉ!\nVotre équipe en ressort vivante et plus forte!")
+            self._montrer_fiche()
+            return
+        salle = self.donjon.salle_courante()
+        self.map_donjon.set_donjon(self.donjon)
+        self.lbl_salle.setText(
+            f"Donjon — Salle {self.donjon.index + 1}/{len(self.donjon.salles)} — {salle.description}")
+        self.journal_donjon.clear()
+        # Reconstruire les boutons d'action
+        while self.boutons_donjon.count():
+            item = self.boutons_donjon.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        if salle.type in (TYPE_COMBAT, TYPE_BOSS):
+            self.ennemis = salle.monstres
+            self.combat = Combat(self.equipe, self.ennemis)
+            self.donjon_combat = True
+            b = QPushButton("⚔ Affronter!")
+            b.clicked.connect(self._combat_donjon)
+            self.boutons_donjon.addWidget(b)
+            self._log_donjon("Des monstres vous attaquent!")
+        elif salle.type == TYPE_TREASURE:
+            b = QPushButton("🎁 Ouvrir le coffre")
+            b.clicked.connect(lambda: self._salle_simple(ouvrir_coffre))
+            self.boutons_donjon.addWidget(b)
+        elif salle.type == TYPE_PIEGE:
+            b = QPushButton("💣 Désamorcer le piège")
+            b.clicked.connect(lambda: self._salle_simple(defuser_piege))
+            self.boutons_donjon.addWidget(b)
+        b_fuir = QPushButton("🏃 Quitter le donjon")
+        b_fuir.setObjectName("danger")
+        b_fuir.clicked.connect(self._montrer_fiche)
+        self.boutons_donjon.addWidget(b_fuir)
+        self.boutons_donjon.addStretch()
+        self.stack.setCurrentWidget(self.page_donjon)
+
+    def _combat_donjon(self):
+        self.heros_a_jouer = self.combat.heroes_vivants()
+        self.battle.set_combattants(self.equipe, self.ennemis)
+        self._journal_vider()
+        self.stack.setCurrentWidget(self.page_combat)
+        self._maj_controles()
+
+    def _salle_simple(self, fonction):
+        vivants = [h for h in self.equipe if h.PV > 0]
+        if not vivants:
+            self._montrer_fiche()
+            return
+        self._log_donjon(fonction(vivants[0]))
+        if not [h for h in self.equipe if h.PV > 0]:
+            QMessageBox.information(self, "Fin", "Votre équipe est à terre... FIN.")
+            self._montrer_fiche()
+            return
+        for h in self.equipe:
+            self._choisir_amelioration(h)
+        self.donjon.avancer()
+        self._montrer_donjon()
+
+    def _log_donjon(self, message: str):
+        self.journal_donjon.appendPlainText(message)
+
+    # ------------------------------------------------------------------
+    # ÉCRAN DE COMBAT
+    # ------------------------------------------------------------------
+    def _page_combat(self):
+        self.page_combat = QWidget()
+        lay = QVBoxLayout(self.page_combat)
+        self.lbl_titre_combat = QLabel("Combat — Équipe de 3")
+        self.lbl_titre_combat.setObjectName("titre")
+        lay.addWidget(self.lbl_titre_combat)
+        self.map_combat = DungeonMapWidget()
+        lay.addWidget(self.map_combat)
+        self.battle = BattleWidget()
+        lay.addWidget(self.battle)
+        self.journal = QPlainTextEdit()
+        self.journal.setReadOnly(True)
+        self.journal.setMaximumHeight(140)
+        lay.addWidget(self.journal)
+
+        groupe = QGroupBox("Votre action")
+        grille = QGridLayout(groupe)
+        self.lbl_hero_actif = QLabel()
+        self.lbl_hero_actif.setObjectName("header")
+        grille.addWidget(self.lbl_hero_actif, 0, 0, 1, 4)
+        grille.addWidget(QLabel("Action :"), 1, 0)
+        self.cb_action = QComboBox()
+        self.cb_action.currentIndexChanged.connect(self._maj_cibles)
+        grille.addWidget(self.cb_action, 1, 1, 1, 2)
+        grille.addWidget(QLabel("Cible :"), 2, 0)
+        self.cb_cible = QComboBox()
+        grille.addWidget(self.cb_cible, 2, 1)
+        b_jouer = QPushButton("▶ Jouer")
+        b_jouer.clicked.connect(self._jouer_tour)
+        grille.addWidget(b_jouer, 1, 3)
+        b_fuir = QPushButton("🏃 Fuir")
+        b_fuir.setObjectName("danger")
+        b_fuir.clicked.connect(self._fuir)
+        grille.addWidget(b_fuir, 2, 3)
+        grille.setColumnStretch(1, 1)
+        grille.setColumnStretch(2, 1)
+        lay.addWidget(groupe)
+        self.stack.addWidget(self.page_combat)
+
+    def _journal_vider(self):
+        self.journal.clear()
+        if self.donjon_combat and self.donjon and not self.donjon.termine():
+            self.map_combat.set_donjon(self.donjon)
+            self.map_combat.show()
+            self.lbl_titre_combat.setText(
+                f"Combat — Donjon salle {self.donjon.index + 1}/{len(self.donjon.salles)}")
+        else:
+            self.map_combat.hide()
+            self.lbl_titre_combat.setText("Combat — Équipe de 3")
+
+    def _log(self, message: str):
+        self.journal.appendPlainText(message)
+
+    # ------------------------------------------------------------------
+    # CONTRÔLES DE COMBAT
+    # ------------------------------------------------------------------
+    def _maj_controles(self):
+        if not self.heros_a_jouer:
+            return
+        hero = self.heros_a_jouer[0]
+        self.lbl_hero_actif.setText(f"À vous : {hero.nom} ({hero.classe})")
+        self._actions_courantes = self.combat.actions_disponibles(hero)
+        self.cb_action.blockSignals(True)
+        self.cb_action.clear()
+        self.cb_action.addItems([a["label"] for a in self._actions_courantes])
+        self.cb_action.setCurrentIndex(0)
+        self.cb_action.blockSignals(False)
+        self._maj_cibles()
+
+    def _maj_cibles(self, *args):
+        idx = self.cb_action.currentIndex()
+        if idx < 0 or idx >= len(self._actions_courantes):
+            return
+        action = self._actions_courantes[idx]
+        ct = action.get("cible_type")
+        if ct == "ennemi":
+            self._cibles_courantes = self.combat.ennemis_vivants()
+        elif ct == "allié":
+            self._cibles_courantes = self.combat.heroes_vivants()
+        else:
+            self._cibles_courantes = []
+        self.cb_cible.clear()
+        self.cb_cible.addItems([f"{p.nom} ({p.PV} PV)" for p in self._cibles_courantes])
+        self.cb_cible.setEnabled(bool(self._cibles_courantes))
+        if self._cibles_courantes:
+            self.cb_cible.setCurrentIndex(0)
+
+    def _jouer_tour(self):
+        if not self.combat or self.combat.est_fini() or not self.heros_a_jouer:
+            return
+        hero = self.heros_a_jouer[0]
+        idx = self.cb_action.currentIndex()
+        if idx < 0 or idx >= len(self._actions_courantes):
+            return
+        action = self._actions_courantes[idx]
+        if not action["disponible"]:
+            QMessageBox.warning(self, "Action impossible", "Ressources insuffisantes!")
+            return
+        cible = None
+        if self._cibles_courantes:
+            idx_c = self.cb_cible.currentIndex()
+            cible = (self._cibles_courantes[idx_c]
+                     if 0 <= idx_c < len(self._cibles_courantes)
+                     else self._cibles_courantes[0])
+
+        niveaux_avant = {id(h): h.niveau for h in self.equipe}
+        for m in self.combat.jouer_action_hero(hero, action, cible):
+            self._log(m)
+        self.heros_a_jouer.pop(0)
+
+        if not self.heros_a_jouer and not self.combat.est_fini():
+            for m in self.combat.tour_ennemis():
+                self._log(m)
+            self.combat.fin_manche()
+            self.heros_a_jouer = self.combat.heroes_vivants()
+
+        self.battle.set_combattants(self.equipe, self.ennemis)
+
+        for h in self.equipe:
+            if h.niveau > niveaux_avant.get(id(h), h.niveau):
+                self._log(f"★ {h.nom} PASSE AU NIVEAU {h.niveau}! ★")
+                self._choisir_amelioration(h)
+
+        if self.combat.est_fini():
+            self._log("")
+            self._log("=== " + self.combat.resultat() + " ===")
+            if not self.combat.heroes_vivants():
+                QMessageBox.information(self, "Défaite", "Votre équipe est à terre... FIN.")
+                self._montrer_fiche()
+            elif self.donjon_combat:
+                self.donjon.avancer()
+                for h in self.equipe:
+                    self._choisir_amelioration(h)
+                self._montrer_donjon()
+            else:
+                QMessageBox.information(self, "Fin du combat", self.combat.resultat())
+                self._montrer_fiche()
+        else:
+            self._maj_controles()
+
+    def _fuir(self):
+        if QMessageBox.question(self, "Fuite", "Voulez-vous fuir le combat?",
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self._montrer_fiche()
+
+    # ------------------------------------------------------------------
+    # CHOIX D'AMÉLIORATION (level up)
+    # ------------------------------------------------------------------
+    def _choisir_amelioration(self, hero: Personnage):
+        while hero.ameliorations_en_attente > 0:
+            dialog = QDialog(self)
+            dialog.setWindowTitle(f"Amélioration — {hero.nom}")
+            lay = QVBoxLayout(dialog)
+            lbl = QLabel(f"★ {hero.nom} — Niveau {hero.niveau} ! ★\n"
+                         "Choisissez une compétence à améliorer (+1D6) :")
+            lbl.setObjectName("header")
+            lay.addWidget(lbl)
+            cb = QComboBox()
+            cb.addItems(sorted(hero.competences.keys()))
+            lay.addWidget(cb)
+            boutons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+            boutons.button(QDialogButtonBox.StandardButton.Ok).setText("Améliorer")
+            boutons.accepted.connect(dialog.accept)
+            lay.addWidget(boutons)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            nom = cb.currentText()
+            ok, avant, apres = hero.choisir_amelioration(nom)
+            if ok:
+                self._log(f"★ {hero.nom} : {nom} {avant}% → {apres}% ★")
+            self.battle.set_combattants(self.equipe, self.ennemis)
+
+
+# ============================================================================
+# POINT D'ENTRÉE
+# ============================================================================
+
+def main():
+    app = QApplication(sys.argv)
+    app.setStyleSheet(STYLESHEET)
+    fenetre = MainWindow()
+    fenetre.show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
