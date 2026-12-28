@@ -292,16 +292,27 @@ class RPGApp(tk.Tk):
         self.journal.pack(fill="both", expand=True, pady=5)
         self.journal.configure(state="disabled")
 
-        # Boutons d'action
-        actions = ttk.Frame(principal)
-        actions.pack(fill="x", pady=5)
-        ttk.Button(actions, text="⚔ Tour suivant",
-                   command=self._jouer_tour).pack(side="left", padx=5)
-        ttk.Button(actions, text="🏃 Fuir",
+        # Contrôles : choix de l'action et de la cible
+        controles = ttk.LabelFrame(principal, text="Votre action")
+        controles.pack(fill="x", pady=5)
+
+        ttk.Label(controles, text="Action :").grid(row=0, column=0, sticky="w", padx=5, pady=3)
+        self.cb_action = ttk.Combobox(controles, state="readonly", width=55)
+        self.cb_action.grid(row=0, column=1, padx=5, pady=3, sticky="we")
+
+        ttk.Label(controles, text="Cible :").grid(row=1, column=0, sticky="w", padx=5, pady=3)
+        self.cb_cible = ttk.Combobox(controles, state="readonly", width=25)
+        self.cb_cible.grid(row=1, column=1, padx=5, pady=3, sticky="w")
+
+        ttk.Button(controles, text="▶ Jouer le tour",
+                   command=self._jouer_tour).grid(row=0, column=2, rowspan=2, padx=10)
+        ttk.Button(controles, text="🏃 Fuir",
                    style="Danger.TButton",
-                   command=self._fuir).pack(side="left", padx=5)
+                   command=self._fuir).grid(row=0, column=3, rowspan=2, padx=5)
+        controles.columnconfigure(1, weight=1)
 
         self._rafraichir_combat()
+        self._maj_controles()
 
     def _rafraichir_combat(self):
         for w in self.zone_heroes.winfo_children():
@@ -339,14 +350,46 @@ class RPGApp(tk.Tk):
         self.journal.see("end")
         self.journal.configure(state="disabled")
 
+    def _maj_controles(self):
+        """Met à jour les listes d'actions et de cibles pour le prochain tour."""
+        actions = self.combat.actions_disponibles(self.hero)
+        self.cb_action["values"] = [a["label"] for a in actions]
+        self.cb_action.current(0)
+        vivants = self.combat.ennemis_vivants()
+        self.cb_cible["values"] = [f"{e.nom} ({e.PV} PV)" for e in vivants]
+        if vivants:
+            self.cb_cible.current(0)
+
     def _jouer_tour(self):
         if not self.combat or self.combat.est_fini():
             return
+        actions = self.combat.actions_disponibles(self.hero)
+        idx = self.cb_action.current()
+        if idx < 0 or idx >= len(actions):
+            return
+        action = actions[idx]
+        if not action["disponible"]:
+            messagebox.showwarning("Action impossible", "Ressources insuffisantes!")
+            return
+
+        cible = None
+        if action.get("cible"):
+            vivants = self.combat.ennemis_vivants()
+            idx_c = self.cb_cible.current()
+            cible = vivants[idx_c] if 0 <= idx_c < len(vivants) else vivants[0]
+
         niveaux_avant = self.hero.niveau
-        messages = self.combat.tour_combat()
-        for m in messages:
+        for m in self.combat.jouer_action_hero(self.hero, action, cible):
             self._log(m)
+
+        if not self.combat.est_fini():
+            for m in self.combat.tour_ennemis():
+                self._log(m)
+            self.combat.fin_manche()
+
         self._rafraichir_combat()
+        if not self.combat.est_fini():
+            self._maj_controles()
 
         if self.hero.niveau > niveaux_avant:
             self._log(f"★ {self.hero.nom} PASSE AU NIVEAU {self.hero.niveau}! ★")

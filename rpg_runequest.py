@@ -139,6 +139,7 @@ class Personnage:
     sortileges: List[Sortilege] = field(default_factory=list)
     # État
     au_sol: bool = False
+    defend: bool = False  # +20 Esquive jusqu'au prochain tour
     # Progression
     xp: int = 0
     niveau: int = 1
@@ -468,12 +469,73 @@ class Combat:
     def _vivants(self, liste: List[Personnage]) -> List[Personnage]:
         return [p for p in liste if p.PV > 0]
 
-    def ordre_initiative(self) -> List[Personnage]:
-        """Ordre de jeu : DEX + 1D6, du plus rapide au plus lent."""
-        tous = self._vivants(self.heroes) + self._vivants(self.ennemis)
-        initiatives = [(p.DEX + random.randint(1, 6), p) for p in tous]
-        initiatives.sort(key=lambda x: x[0], reverse=True)
-        return [p for _, p in initiatives]
+    def actions_disponibles(self, hero: Personnage) -> List[Dict[str, Any]]:
+        """Liste les actions que le héros peut choisir à ce tour."""
+        actions: List[Dict[str, Any]] = []
+        for arme in hero.armes:
+            actions.append({
+                "type": "attaque", "arme": arme, "cible": True,
+                "label": f"Attaquer : {arme.nom} ({arme.degats}) — comp {hero.competance_arme(arme)}%",
+                "disponible": True,
+            })
+        for sort in hero.sortileges:
+            dispo = hero.MP >= sort.cout_pow
+            label = f"Sort : {sort.nom} (MP {sort.cout_pow})"
+            if not dispo:
+                label += " — MP insuffisant"
+            actions.append({
+                "type": "sort", "sort": sort, "cible": True,
+                "label": label, "disponible": dispo,
+            })
+        actions.append({
+            "type": "defendre", "cible": False,
+            "label": "Défendre (+20 Esquive jusqu'au prochain tour)",
+            "disponible": True,
+        })
+        return actions
+
+    def ennemis_vivants(self) -> List[Personnage]:
+        return self._vivants(self.ennemis)
+
+    def jouer_action_hero(self, hero: Personnage, action: Dict[str, Any],
+                          cible: Optional[Personnage] = None) -> List[str]:
+        """Résout l'action choisie par le héros. Retourne les messages."""
+        self.tour += 1
+        messages = [f"\n=== TOUR {self.tour} — {hero.nom} ==="]
+        t = action["type"]
+        if t == "attaque":
+            messages.append(self.attaquer(hero, cible, action["arme"]))
+        elif t == "sort":
+            if action["sort"].degats is None:
+                # Sort utilitaire (soins) : ciblé sur le héros
+                messages.append(self.lancer_sort(hero, hero, action["sort"]))
+            else:
+                messages.append(self.lancer_sort(hero, cible, action["sort"]))
+        elif t == "defendre":
+            hero.defend = True
+            messages.append(f"{hero.nom} se défend (+20 Esquive).")
+        return messages
+
+    def tour_ennemis(self) -> List[str]:
+        """Les ennemis agissent automatiquement (ordre DEX)."""
+        messages = []
+        for ennemi in sorted(self._vivants(self.ennemis),
+                             key=lambda e: e.DEX, reverse=True):
+            cibles = self._vivants(self.heroes)
+            if not cibles:
+                break
+            cible = cibles[0]
+            sorts_offensifs = [s for s in ennemi.sortileges if s.degats]
+            if sorts_offensifs and ennemi.MP >= sorts_offensifs[0].cout_pow:
+                messages.append(self.lancer_sort(ennemi, cible, sorts_offensifs[0]))
+            else:
+                messages.append(self.attaquer(ennemi, cible))
+        return messages
+
+    def fin_manche(self):
+        """En fin de round : le bonus de défense s'efface."""
+        for h in self.heroes:
+            h.defend = False
 
     def _distribution_xp(self, attaquant: Personnage, victime: Personnage) -> str:
         """Accorde l'XP au héros qui a tué un ennemi."""
@@ -488,9 +550,11 @@ class Combat:
                     f" Choisissez une compétence à améliorer (+1D6).")
         return msg
 
-    def attaquer(self, attaquant: Personnage, defenseur: Personnage) -> str:
+    def attaquer(self, attaquant: Personnage, defenseur: Personnage,
+                 arme: Optional[Arme] = None) -> str:
         """Résout une attaque au corps à corps avec esquive et avancement."""
-        arme = attaquant.armes[0] if attaquant.armes else Arme("Poings", "1D4")
+        if arme is None:
+            arme = attaquant.armes[0] if attaquant.armes else Arme("Poings", "1D4")
         if arme.nom not in attaquant.competences:
             attaquant.competences[arme.nom] = 50
         comp = attaquant.competance_arme(arme)
@@ -503,9 +567,10 @@ class Combat:
         ameliore, avant, apres = attaquant.utiliser_competence(arme.nom, True)
         note = f" ({arme.nom} progresse : {avant}% → {apres}%)" if ameliore else ""
 
-        # Le défenseur peut esquiver
+        # Le défenseur peut esquiver (+20 s'il était en position défensive)
         comp_esquive = defenseur.competences.get("Esquive", 25)
-        esquive, d100_def = defenseur.jet(comp_esquive, defenseur.DEX - 10)
+        bonus_def = 20 if defenseur.defend else 0
+        esquive, d100_def = defenseur.jet(comp_esquive, defenseur.DEX - 10 + bonus_def)
         if esquive:
             amp, av, ap = defenseur.utiliser_competence("Esquive", True)
             note_e = f" — Esquive de {defenseur.nom} progresse : {av}% → {ap}%" if amp else ""
@@ -547,33 +612,6 @@ class Combat:
         else:
             cible.guerir(2 * lanceur.INT // 10 + 1)
             return f"{lanceur.nom} lance {sort.nom} sur {cible.nom}: soins! (PV: {cible.PV})"
-
-    def tour_combat(self) -> List[str]:
-        """Joue un tour de combat complet avec IA simple."""
-        self.tour += 1
-        messages = [f"\n=== TOUR {self.tour} ==="]
-
-        for acteur in self.ordre_initiative():
-            if acteur.PV <= 0:
-                continue
-
-            if acteur in self.heroes:
-                cibles = self._vivants(self.ennemis)
-            else:
-                cibles = self._vivants(self.heroes)
-
-            if not cibles:
-                continue
-            cible = cibles[0]
-
-            # Les lanceurs de sorts utilisent leurs sorts si possible
-            sorts_offensifs = [s for s in acteur.sortileges if s.degats]
-            if sorts_offensifs and acteur.MP >= sorts_offensifs[0].cout_pow:
-                messages.append(self.lancer_sort(acteur, cible, sorts_offensifs[0]))
-            else:
-                messages.append(self.attaquer(acteur, cible))
-
-        return messages
 
     def est_fini(self) -> bool:
         return not self._vivants(self.heroes) or not self._vivants(self.ennemis)
@@ -644,21 +682,61 @@ def menu_creation() -> Personnage:
 
 def combat_interactif(heroes: List[Personnage], ennemis: List[Personnage]):
     combat = Combat(heroes, ennemis)
+    hero = heroes[0]
     print("\n" + "!"*50)
     print("  COMBAT!")
     print("!"*50)
 
     while not combat.est_fini():
-        for msg in combat.tour_combat():
-            print(msg)
         print("\n--- Héros ---")
-        for h in heroes:
-            etat = " [À TERRE]" if h.PV <= 0 else ""
-            print(f"  {h.nom}: {h.PV}/{h.PV_max} PV{etat}")
+        print(f"  {hero.nom}: {hero.PV}/{hero.PV_max} PV   MP {hero.MP}/{hero.MP_max}")
         print("--- Ennemis ---")
         for e in ennemis:
             etat = " [À TERRE]" if e.PV <= 0 else ""
             print(f"  {e.nom}: {e.PV}/{e.PV_max} PV{etat}")
+
+        # Choix de l'action parmi les compétences disponibles
+        actions = combat.actions_disponibles(hero)
+        print("\nActions disponibles:")
+        for i, a in enumerate(actions, 1):
+            print(f"  {i}. {a['label']}")
+        choix = input("Action (numéro): ")
+        try:
+            action = actions[int(choix) - 1]
+        except (ValueError, IndexError):
+            print("Choix invalide.")
+            continue
+        if not action["disponible"]:
+            print("Action impossible (ressources insuffisantes).")
+            continue
+
+        # Choix de la cible si nécessaire
+        cible = None
+        if action.get("cible"):
+            vivants = combat.ennemis_vivants()
+            if len(vivants) == 1:
+                cible = vivants[0]
+            else:
+                print("Cibles:")
+                for i, e in enumerate(vivants, 1):
+                    print(f"  {i}. {e.nom} ({e.PV} PV)")
+                choix_c = input("Cible (numéro): ")
+                try:
+                    cible = vivants[int(choix_c) - 1]
+                except (ValueError, IndexError):
+                    cible = vivants[0]
+
+        for msg in combat.jouer_action_hero(hero, action, cible):
+            print(msg)
+
+        if combat.est_fini():
+            break
+
+        # Les ennemis ripostent
+        for msg in combat.tour_ennemis():
+            print(msg)
+        combat.fin_manche()
+
         if not combat.est_fini():
             input("\nEntrée pour le tour suivant...")
 

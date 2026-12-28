@@ -11,7 +11,9 @@ Un RPG en Python au tour par tour inspiré des classes et règles de **RuneQuest
 
 - Création de personnage avec les classes RuneQuest (Guerrier, Voyou, Prêtre, Mage, etc.)
 - Système de caractéristiques (FOR, CON, SIZ, DEX, INT, POW, CHA)
-- Combats au tour par tour avec initiative
+- Combats au tour par tour **interactifs** : à chaque tour, choisissez votre action
+  parmi vos compétences (attaque avec chaque arme, sorts, défensive +20 Esquive)
+  et votre cible ; les ennemis ripostent automatiquement
 - Magie RuneQuest (sortilèges, points de magie)
 - Compétences et jets de dés (D100)
 - **Système de progression** :
