@@ -11,7 +11,7 @@ import random
 
 from rpg_runequest import (
     Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage,
-    Combat, Donjon, creer_personnage, creer_monstre,
+    Combat, Donjon, creer_personnage, creer_monstre, types_monstres_pour_niveau,
     ouvrir_coffre, defuser_piege,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
@@ -175,7 +175,9 @@ class RPGApp(tk.Tk):
     def _combat_rapide(self):
         self.donjon = None
         self.donjon_combat = False
-        self.ennemis = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
+        niveau = max(h.niveau for h in self.equipe)
+        types = types_monstres_pour_niveau(niveau)
+        self.ennemis = [creer_monstre(random.choice(types), niveau)
                         for _ in range(2)]
         self.combat = Combat(self.equipe, self.ennemis)
         self.heros_a_jouer = self.combat.heroes_vivants()

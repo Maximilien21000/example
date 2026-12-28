@@ -58,22 +58,32 @@ Gobelin, Loup géant, Squelette, Orc, Troll, Dragonnet, **Dragon**.
 **Les monstres s'adaptent au niveau de votre équipe** : PV, compétences,
 protection, dégâts et XP augmentent avec le niveau des héros.
 
-**Progression dans les donjons** : les salles suivent une courbe de difficulty —
-début : Gobelins et Loups géants ; milieu : Squelettes et Orcs ; fin : Trolls et
-Dragonnets. Le **boss final** est un Troll (niveau 1-2), un Dragonnet ou Troll
-(niveau 3-4), ou un **Dragon** (niveau 5+).
+**Progression des monstres (par niveau d'équipe)** :
+-Niveau 1-2 : Gobelins et Loups géants uniquement (combat rapide ET donjon, boss inclus)
+- Niveau 3-4 : + Squelettes et Orcs
+- Niveau 5-6 : + Trolls et Dragonnets
+- Niveau 7+ : + Dragons
+- Dans les donjons, les salles suivent aussi une courbe de difficulty interne.
+
+**Butin des monstres** : chaque monstre vaincu peut lâcher un objet (45%)
+ou un équipement (15%) — y compris en combat simple. Les objets vont dans
+l'inventaire du tueur.
 
 ## Équipement
 
 Les coffres de donjon peuvent contenir des **armes et armures** à équiper :
-- Epée large, Hache de guerre, Dague empoisonnée, Masse du tonnerre, Arc long,
-  Lance de dragon
-- Cotte de mailles, Armure de plates, Bouclier massif, Cape d'ombres,
-  Armure draconique
-- Équipez les objets depuis la **fiche du personnage** (onglet avec inventaire
-  et bouton « Équiper » en Qt ; menu dédié en version texte)
-- L'arme équipée est utilisée au combat ; l'armure équipée augmente la
-  protection totale. L'équipement est sauvegardé avec le personnage.
+- Armes : Epée large, Hache de guerre, Dague empoisonnée, Masse du tonnerre,
+  Arc long, Lance de dragon
+- Armures : Cotte de mailles, Armure de plates, Bouclier massif,
+  Cape d'ombres (+10 Esquive), Armure draconique
+- **Gants** (slot dédié, bonus Esquive) : Gants de fer (+10), Gants d'ombres
+  (+15), Gants de dragon (+20 Esquive, +2 protection)
+- **Consommables** : Potion de soins (+6 PV), Grande potion (+12 PV),
+  Cristal de mana (+3 MP), Élixir de mana (+6 MP) — à utiliser depuis
+  l'inventaire, l'objet est consommé
+- Équipez ou utilisez les objets depuis la **fiche du personnage**
+  (Qt : inventaire avec bouton Équiper/Utiliser ; texte : menu dédié).
+  L'équipement est sauvegardé avec le personnage.
 
 ## Donjons
 

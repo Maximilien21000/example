@@ -27,7 +27,7 @@ except ImportError:
 from rpg_runequest import (
     Classes, MODIFICATEURS_CLASSE, BESTIAIRE, Personnage,
     Combat, Donjon, creer_personnage, creer_monstre,
-    ouvrir_coffre, defuser_piege,
+    ouvrir_coffre, defuser_piege, types_monstres_pour_niveau,
     TYPE_COMBAT, TYPE_TREASURE, TYPE_PIEGE, TYPE_BOSS,
 )
 from rpg_qt_icons import peindre_iconne, icone_pour_personnage
@@ -389,7 +389,8 @@ class MainWindow(QMainWindow):
             f"PV : {p.PV}/{p.PV_max}   MP : {p.MP}/{p.MP_max}"))
         lbl_eq = QLabel(
             f"Arme : {p.arme_active().nom} ({p.arme_active().degats})   "
-            f"Protection : {p.protection_totale()}")
+            f"Protection : {p.protection_totale()}   "
+            f"Esquive : +{p.bonus_esquive_total()}")
         lbl_eq.setObjectName("header")
         infos.addWidget(lbl_eq)
         haut.addLayout(infos)
@@ -403,35 +404,53 @@ class MainWindow(QMainWindow):
         if p.sortileges:
             sorts = ", ".join(f"{s.nom} (MP {s.cout_pow})" for s in p.sortileges)
             lay.addWidget(QLabel(f"Sortilèges : {sorts}"))
-        # Inventaire d'équipement
+        # Inventaire d'équipement et consommables
         if p.inventaire:
             lbl_inv = QLabel("Inventaire :")
             lbl_inv.setObjectName("header")
             lay.addWidget(lbl_inv)
             liste_eq = QListWidget()
             for eq in p.inventaire:
-                detail = eq.degats if eq.type == "arme" else f"+{eq.protection} prot."
-                marque = " [ÉQUIPÉ]" if (eq.nom in (p.arme_eq_nom, p.armure_eq_nom)) else ""
-                liste_eq.addItem(QListWidgetItem(f"{eq.nom} ({eq.type}, {detail}){marque}"))
+                liste_eq.addItem(QListWidgetItem((self._desc_obj(p, eq))))
             lay.addWidget(liste_eq)
-            b_eq = QPushButton("Équiper l'objet sélectionné")
-            b_eq.clicked.connect(
-                lambda: self._equiper_objet(p, liste_eq))
-            lay.addWidget(b_eq)
+            b_action = QPushButton("Équiper / Utiliser l'objet sélectionné")
+            b_action.clicked.connect(
+                lambda: self._action_objet(p, liste_eq))
+            lay.addWidget(b_action)
         return w
 
-    def _equiper_objet(self, p: Personnage, liste_eq: QListWidget):
+    def _desc_obj(self, p: Personnage, eq) -> str:
+        """Description d'un objet d'inventaire avec son effet et son état."""
+        if eq.type == "arme":
+            detail = eq.degats
+        elif eq.type == "conso":
+            detail = f"{eq.effet.upper()} +{eq.valeur}"
+        elif eq.type == "gant":
+            detail = f"+{eq.bonus_esquive} Esquive"
+            if eq.protection:
+                detail += f", +{eq.protection} prot."
+        else:
+            detail = f"+{eq.protection} prot."
+            if eq.bonus_esquive:
+                detail += f", +{eq.bonus_esquive} Esquive"
+        equipe = eq.nom in (p.arme_eq_nom, p.armure_eq_nom, p.gant_eq_nom)
+        return f"{eq.nom} ({eq.type}, {detail})" + (" [ÉQUIPÉ]" if equipe else "")
+
+    def _action_objet(self, p: Personnage, liste_eq: QListWidget):
         item = liste_eq.currentItem()
         if item is None:
-            QMessageBox.information(self, "Équipement", "Sélectionnez un objet.")
+            QMessageBox.information(self, "Inventaire", "Sélectionnez un objet.")
             return
-        # Retrouve l'objet par son nom (avant la parenthèse)
         nom_obj = item.text().split(" (")[0]
-        self._log_equipement(p.equiper(nom_obj))
+        eq = next((e for e in p.inventaire if e.nom == nom_obj), None)
+        if eq is None:
+            return
+        if eq.type == "conso":
+            message = p.utiliser_conso(nom_obj)
+        else:
+            message = p.equiper(nom_obj)
+        QMessageBox.information(self, "Inventaire", message)
         self._montrer_fiche()
-
-    def _log_equipement(self, message: str):
-        QMessageBox.information(self, "Équipement", message)
 
     # ------------------------------------------------------------------
     # COMBAT RAPIDE
@@ -439,7 +458,9 @@ class MainWindow(QMainWindow):
     def _combat_rapide(self):
         self.donjon = None
         self.donjon_combat = False
-        self.ennemis = [creer_monstre(random.choice(list(BESTIAIRE.keys())))
+        niveau = max(h.niveau for h in self.equipe)
+        types = types_monstres_pour_niveau(niveau)
+        self.ennemis = [creer_monstre(random.choice(types), niveau)
                         for _ in range(2)]
         self.combat = Combat(self.equipe, self.ennemis)
         self.heros_a_jouer = self.combat.heroes_vivants()
