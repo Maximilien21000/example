@@ -41,31 +41,31 @@ MODIFICATEURS_CLASSE = {
 # Compétences de départ par classe
 COMPETENCES_CLASSE = {
     Classes.GUERRIER: [
-        ("Lance", 65), ("Epée", 60), ("Esquive", 60),
-        ("Equitation", 40), ("Survie", 25), ("Tir à l'arc", 45),
+        ("Lance", 80), ("Epée", 75), ("Esquive", 60),
+        ("Equitation", 40), ("Survie", 25), ("Tir à l'arc", 60),
     ],
     Classes.VOYOU: [
-        ("Dague", 70), ("Esquive", 70), ("Fanfaronnerie", 55),
+        ("Dague", 85), ("Esquive", 70), ("Fanfaronnerie", 55),
         ("Pistage", 50), ("Vol", 40), ("Salto arrière", 65),
     ],
     Classes.PRETRE: [
         ("Soins", 75), ("Prier", 80), ("Esquive", 45),
-        ("Masse", 55), ("Survie", 40),
+        ("Masse", 70), ("Survie", 40),
     ],
     Classes.MAGE: [
-        ("Bâton", 55), ("Esquive", 40), ("Sortilèges", 70),
+        ("Bâton", 70), ("Esquive", 40), ("Sortilèges", 70),
         ("Pistage", 35), ("Survie", 30),
     ],
     Classes.CHAMAN: [
         ("Chants", 75), ("Esquive", 50), ("Pistage", 55),
-        ("Survie", 60), ("Javelot", 60),
+        ("Survie", 60), ("Javelot", 75),
     ],
     Classes.MARCHAND: [
         ("Négociation", 80), ("Fanfaronnerie", 60), ("Esquive", 45),
-        ("Dague", 50), ("Pistage", 30),
+        ("Dague", 65), ("Pistage", 30),
     ],
     Classes.ARTISAN: [
-        ("Forger", 70), ("Esquive", 50), ("Marteau", 65),
+        ("Forger", 70), ("Esquive", 50), ("Marteau", 80),
         ("Equitation", 35), ("Survie", 30),
     ],
 }
@@ -610,7 +610,7 @@ def creer_monstre(type_nom: str, niveau_hero: int = 1) -> Personnage:
         degats = f"{degats}+{bonus // 2}"  # dégâts accrus avec le niveau
     p.armes = [Arme(nom=nom_arme, degats=degats)]
     comp = cfg["comp"] + 2 * bonus
-    p.competences = {nom_arme: comp, "Esquive": max(30, comp - 20)}
+    p.competences = {nom_arme: comp, "Esquive": max(20, comp - 40)}
     p.xp_valeur = int(cfg["xp"] * (1 + 0.25 * bonus))
     if cfg["classe"] in (Classes.MAGE, Classes.PRETRE, Classes.CHAMAN):
         p.sortileges = [Sortilege(nom="Trait de feu", cout_pow=1,
